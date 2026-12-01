@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Expo + Expo Router demo of an on-chain RGB wallet (RGB_L1). It uses the `@utexo/rgb-sdk` facade over the `@utexo/rgb-sdk-rn` engine. There is no Lightning (RLN) code. Do not add `@utexo/rgb-sdk-rn@1.0.0-beta.40` back for it: it registers the same `RgbLib` TurboModule and ships `RGBLib`, so it clashes with the engine.
 
-`package.json` pins the published `@utexo/rgb-sdk@1.0.0-beta.12`, `@utexo/rgb-sdk-core@1.0.0-beta.11` and `@utexo/rgb-sdk-rn@1.0.0-beta.43` (native bridge version 8).
+`package.json` pins the published `@utexo/rgb-sdk@1.0.0-beta.14`, `@utexo/rgb-sdk-core@1.0.0-beta.12` and `@utexo/rgb-sdk-rn@1.0.0-beta.44` (native bridge version 10).
 
 Docs: `README.md`, `docs/wallet-integration.md` (the wallet, burns, WebRGB) and `e2e/README.md`.
 

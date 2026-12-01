@@ -67,9 +67,9 @@ WebRGB argument and result types come from `@utexo/webrgb`. The SDK provider is
 imported from `@utexo/rgb-sdk/webrgb`; the app does not implement another
 WebRGB protocol mapping.
 
-`package.json` installs the published `@utexo/rgb-sdk@1.0.0-beta.12`
-(WebRGB 0.2), `@utexo/rgb-sdk-core@1.0.0-beta.11` and
-`@utexo/rgb-sdk-rn@1.0.0-beta.43` (native bridge version 8) from npm. After an SDK update, run `npm run ios:pod-install` and rebuild the app with `npm run ios` or `npm run android`.
+`package.json` installs the published `@utexo/rgb-sdk@1.0.0-beta.14`
+(WebRGB 0.2), `@utexo/rgb-sdk-core@1.0.0-beta.12` and
+`@utexo/rgb-sdk-rn@1.0.0-beta.44` (native bridge version 10) from npm. After an SDK update, run `npm run ios:pod-install` and rebuild the app with `npm run ios` or `npm run android`.
 
 Transfer amounts come directly from the SDK as exact `amountBaseUnits` strings,
 and the demo shows them unchanged.
