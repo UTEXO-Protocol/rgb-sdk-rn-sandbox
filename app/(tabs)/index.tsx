@@ -27,87 +27,53 @@ type Section = {
 
 const SDK_SECTIONS: Section[] = [
   {
-    title: 'Standalone Functions',
+    title: '@utexo/rgb-sdk · wallet',
     items: [
-      { name: 'createWallet()',              sig: '(network: Network) → Promise<WalletKeys>',                    desc: 'Generate fresh keypair + return all derived keys' },
-      { name: 'generateKeys()',              sig: '(network: Network) → Promise<WalletKeys>',                    desc: 'Same as createWallet — alias used in flows' },
-      { name: 'deriveKeysFromMnemonic()',    sig: '(network, mnemonic: string) → Promise<WalletKeys>',           desc: 'Derive keys from BIP-39 mnemonic deterministically' },
-      { name: 'signMessage()',               sig: '({ message, seed, network }) → Promise<string>',              desc: 'Sign an arbitrary message with wallet keys' },
-      { name: 'verifyMessage()',             sig: '({ message, signature, accountXpub, network }) → Promise<boolean>', desc: 'Verify a message signature' },
-      { name: 'toUnitsNumber()',             sig: '(amount: number, precision: number) → number',                desc: 'Convert decimal amount to base units' },
-      { name: 'fromUnitsNumber()',           sig: '(amount: number, precision: number) → number',                desc: 'Convert base units to decimal display amount' },
+      { name: 'new UTEXOWallet()', sig: '({ engine }) → UTEXOWallet<RgbLibRn>', desc: 'The facade over an engine the app creates. It owns the engine session: call every method below on it.' },
+      { name: 'init()', sig: '() → Promise<void>', desc: 'Open the local wallet. The first online call connects it with the configured endpoints.' },
+      { name: 'unlock()', sig: '(params?) → Promise<void>', desc: 'Connect to the indexer and the RGB proxy now.' },
+      { name: 'reinit()', sig: '(params?) → Promise<void>', desc: 'Open the wallet again after shutdown().' },
+      { name: 'dispose()', sig: '() → Promise<void>', desc: 'Close the wallet for good. Alias of destroy().' },
+      { name: 'getWalletIdentity()', sig: '() → Promise<WalletIdentity>', desc: 'Stable wallet ID, used for the WalletConnect account.' },
     ],
   },
   {
-    title: 'UTEXOWallet',
+    title: '@utexo/rgb-sdk · bitcoin and assets',
     items: [
-      { name: 'new UTEXOWallet()',           sig: '(config: WalletConfig, signer: RLNSigner) → UTEXOWallet',    desc: 'Instantiate a wallet node. Does not connect — call init() next.' },
-      { name: 'init()',                      sig: '() → Promise<void>',                                         desc: 'Create the RLN node and run the signer setup (createNode + signer.initNode)' },
-      { name: 'unlock()',                    sig: '(params: UnlockParams) → Promise<void>',                     desc: 'Connect to bitcoind + indexer + proxy and bring the node online' },
-      { name: 'reinit()',                    sig: '(params: UnlockParams) → Promise<void>',                     desc: 'Shutdown + unlock in one call — restart without recreating the instance' },
-      { name: 'shutdown()',                  sig: '() → Promise<void>',                                         desc: 'Stop the RLN daemon, keeping the instance alive for reinit()' },
-      { name: 'destroy()',                   sig: '() → Promise<void>',                                         desc: 'Shutdown + release all resources. Call in finally blocks.' },
-      { name: 'getNodeInfo()',               sig: '() → Promise<RlnNodeInfo>',                                  desc: 'pubkey, numChannels, numUsableChannels, localBalanceMsat, peers[]' },
-      { name: 'getNetworkInfo()',            sig: '() → Promise<{ network: string; height: number }>',          desc: 'Current chain and best block height' },
-      { name: 'getAddress()',                sig: '() → Promise<string>',                                       desc: 'Derive a fresh bech32 receive address' },
-      { name: 'getBtcBalance()',             sig: '() → Promise<BtcBalance>',                                   desc: 'vanilla + colored: { spendable, future, immature }' },
-      { name: 'getAssetBalance()',           sig: '(assetId: string) → Promise<AssetBalance>',                  desc: 'spendable, future, settled, offchainInbound, offchainOutbound' },
-      { name: 'syncWallet()',                sig: '() → Promise<void>',                                         desc: 'Sync wallet UTXO set with the indexer' },
-      { name: 'refreshWallet()',             sig: '() → Promise<void>',                                         desc: 'Refresh RGB transfer statuses from the proxy' },
-      { name: 'createUtxos()',               sig: '({ upTo, num, feeRate, size? }) → Promise<void>',            desc: 'Allocate UTXOs for RGB operations. Mine 1 block after on regtest.' },
-      { name: 'listUnspents()',              sig: '() → Promise<Unspent[]>',                                    desc: 'All UTXOs with their RGB allocations' },
-      { name: 'listAssets()',                sig: '() → Promise<{ nia?: AssetNIA[]; cfa?: AssetCFA[] }>',       desc: 'All RGB assets tracked by this wallet' },
-      { name: 'listTransactions()',          sig: '() → Promise<Transaction[]>',                                desc: 'All on-chain transactions' },
-      { name: 'listTransfers()',             sig: '(assetId: string) → Promise<Transfer[]>',                    desc: 'RGB transfers for a specific asset. Transfer has expiration field.' },
-      { name: 'listOnchainTransfers()',      sig: '(assetId: string) → Promise<Transfer[]>',                    desc: 'On-chain RGB transfers only (Send / Receive)' },
-      { name: 'failTransfers()',             sig: '({ batchTransferIdx?, noAssetOnly }) → Promise<boolean>',    desc: 'Mark stale/expired pending transfers as failed. Returns true if any changed.' },
-      { name: 'issueAssetNia()',             sig: '({ ticker, name, precision, amounts }) → Promise<AssetNIA>', desc: 'Issue a Non-Inflatable RGB asset. Mine 1 block after on regtest.' },
-      { name: 'blindReceive()',              sig: '({ minConfirmations, durationSeconds? }) → Promise<InvoiceReceiveData>', desc: 'Generate a blinded receive invoice. Returns invoice, recipientId, batchTransferIdx.' },
-      { name: 'witnessReceive()',            sig: '({ minConfirmations }) → Promise<InvoiceReceiveData>',       desc: 'Generate a witness receive invoice (UTXO-anchored)' },
-      { name: 'send()',                      sig: '({ invoice, assetId, amount, donation, feeRate, minConfirmations, witnessData? }) → Promise<SendResult>', desc: 'On-chain RGB transfer. SendResult has txid + batchTransferIdx.' },
-      { name: 'onchainSend()',               sig: '({ invoice, amount, feeRate, minConfirmations, skipSync }) → Promise<void>', desc: 'Send RGB via on-chain transport (used in LSP flow for Node B → LSP)' },
-      { name: 'estimateFeeRate()',           sig: '(blocks: number) → Promise<number>',                         desc: 'Estimate sat/vB fee rate for confirmation in N blocks' },
-      { name: 'connectPeer()',               sig: '(peerUri: string) → Promise<void>',                         desc: 'Connect to a peer. Format: pubkey@host:port. Errors are usually safe to ignore.' },
-      { name: 'listPeers()',                 sig: '() → Promise<Peer[]>',                                       desc: 'List currently connected peers' },
-      { name: 'listChannels()',              sig: '() → Promise<RlnChannel[]>',                                 desc: 'All channels: channelId, fundingTxid, isUsable, capacitySat, assetId?, assetLocalAmount?' },
-      { name: 'openChannel()',               sig: '({ peerPubkey, capacitySat, pushMsat, public, withAnchors, assetId?, assetAmount? }) → Promise<{ temporaryChannelId }>',  desc: 'Open a BTC or RGB asset channel. Poll listChannels() for fundingTxid, then mine 6 blocks.' },
-      { name: 'closeChannel()',              sig: '(channelId: string, peerPubkey: string, force: boolean) → Promise<void>', desc: 'Cooperative (force=false) or force close. Mine + refreshWallet ×3 after.' },
-      { name: 'createLightningInvoice()',    sig: '({ amountSats, expirySeconds, asset: { assetId, amount } }) → Promise<{ lnInvoice }>',  desc: 'Create a BOLT11 invoice for an RGB asset payment' },
-      { name: 'payLightningInvoice()',       sig: '({ lnInvoice: string }) → Promise<{ txid }>',               desc: 'Pay a BOLT11 invoice. Poll getLightningSendStatus() with the returned txid.' },
-      { name: 'getLightningSendStatus()',   sig: '(paymentHash: string) → Promise<"Pending" | "Settled" | "Failed">', desc: 'Poll payment status after payLightningInvoice()' },
-      { name: 'getLightningReceiveRequest()', sig: '(lnInvoice: string) → Promise<"Pending" | "Settled" | "Failed">', desc: 'Poll invoice status after createLightningInvoice()' },
-      { name: 'listLightningPayments()',     sig: '() → Promise<{ payments: LightningPayment[] }>',            desc: 'All lightning payment history' },
-      { name: 'vssClearFence()',             sig: '(password: string) → Promise<void>',                        desc: 'Clear the VSS fence before restore — call after init() and before unlock()' },
+      { name: 'getAddress()', sig: '() → Promise<string>', desc: 'Bitcoin address of the wallet.' },
+      { name: 'getBtcBalance()', sig: '() → Promise<BtcBalance>', desc: 'Vanilla and colored balance: settled, future, spendable.' },
+      { name: 'createUtxos()', sig: '({ num, feeRate }) → Promise<number>', desc: 'Create UTXOs that can hold RGB assets.' },
+      { name: 'listUnspents()', sig: '() → Promise<WalletUnspent[]>', desc: 'UTXOs with their RGB allocations.' },
+      { name: 'listAssets()', sig: '() → Promise<ListAssets>', desc: 'RGB assets by schema.' },
+      { name: 'getAssetBalance()', sig: '(assetId) → Promise<AssetBalance>', desc: 'Settled, future and spendable balance of one asset.' },
+      { name: 'issueAssetNia()', sig: '(params) → Promise<AssetNIA>', desc: 'Issue a non-inflatable asset.' },
+      { name: 'blindReceive()', sig: '(params) → Promise<InvoiceReceiveData>', desc: 'Invoice that receives on an existing UTXO.' },
+      { name: 'witnessReceive()', sig: '(params) → Promise<InvoiceReceiveData>', desc: 'Invoice that receives on a new output of the sender transaction.' },
+      { name: 'onchainSend()', sig: '(params) → Promise<OnchainSendResponse>', desc: 'Pay an RGB invoice.' },
+      { name: 'listTransfers()', sig: '(assetId?) → Promise<WalletTransfer[]>', desc: 'Transfers of one asset. Without an asset ID, all transfers, but without their asset IDs.' },
+      { name: 'failTransfers()', sig: '(params) → Promise<boolean>', desc: 'Fail pending transfers, for example to cancel an invoice.' },
+      { name: 'refresh()', sig: '(params?) → Promise<RefreshTransfersResult>', desc: 'Update pending transfers and return what changed.' },
     ],
   },
   {
-    title: 'Signers',
+    title: '@utexo/rgb-sdk · backup',
     items: [
-      { name: 'PasswordRLNSigner',           sig: '(password: string, mnemonic: string) → PasswordRLNSigner', desc: 'Standard signer. Injects password automatically on unlock.' },
-      { name: 'NativeExternalRLNSigner',     sig: '(mnemonic: string, network: Network) → NativeExternalRLNSigner', desc: 'VLS-backed external signer. Use when testing the external signer path. pushMsat must be 0 on acceptor side.' },
+      { name: 'exportBackupToFile()', sig: '({ filePath, password }) → Promise<WalletBackupResponse>', desc: 'Write a password backup to a file.' },
     ],
   },
   {
-    title: 'UtexoLSPClient',
+    title: '@utexo/rgb-sdk/webrgb',
     items: [
-      { name: 'new UtexoLSPClient()',        sig: '({ baseUrl: string }) → UtexoLSPClient',                    desc: 'HTTP client for the utexo-lsp Go service' },
-      { name: 'getInfo()',                   sig: '() → Promise<LspInfo>',                                     desc: 'pubkey, num_channels, num_usable_channels, local_balance_sat' },
-      { name: 'lightningReceive()',          sig: '({ lnInvoice, rgb: { assetId, durationSeconds? } }) → Promise<{ lnInvoice, rgbInvoice, mappingId }>',  desc: 'Register an LN invoice with the LSP. Returns an RGB invoice for the faucet/sender to pay.' },
+      { name: 'WebRGB provider', sig: 'docs/wallet-integration.md', desc: 'Wallet side of WebRGB: connection requests, burns and received mints. The demo connects it to sites over WalletConnect.' },
     ],
   },
   {
-    title: 'Error Classes',
+    title: '@utexo/rgb-sdk-rn · engine',
     items: [
-      { name: 'SDKError',             sig: '(message, code) → SDKError',              desc: 'Base class — all SDK errors extend this' },
-      { name: 'NetworkError',         sig: '(message, statusCode: number)',            desc: 'HTTP/network failures. Check .statusCode.' },
-      { name: 'ValidationError',      sig: '(message, field: string)',                 desc: 'Input validation failures. Check .field.' },
-      { name: 'WalletError',          sig: '(message)',                                desc: 'Wallet state and operation errors' },
-      { name: 'CryptoError',          sig: '(message)',                                desc: 'Cryptographic operation errors' },
-      { name: 'ConfigurationError',   sig: '(message)',                                desc: 'Invalid SDK configuration' },
-      { name: 'BadRequestError',      sig: '(message) · statusCode=400',              desc: 'HTTP 400 — bad request' },
-      { name: 'NotFoundError',        sig: '(message) · statusCode=404',              desc: 'HTTP 404 — resource not found' },
-      { name: 'ConflictError',        sig: '(message) · statusCode=409',              desc: 'HTTP 409 — conflict (e.g. estimateFeeRate right after unlock)' },
-      { name: 'RgbNodeError',         sig: '(message, code)',                          desc: 'RGB node operation errors. code="InsufficientAssets" etc.' },
+      { name: 'new RgbLibRn()', sig: '(params: RgbLibRnParams, keys) → RgbLibRn', desc: 'RGB_L1 engine over rgb-lib. Pass it to the facade and do not open or close it yourself.' },
+      { name: 'CallbackRgbLibRnKeyProvider', sig: '(readMnemonic) → key provider', desc: 'Reads the mnemonic when the engine needs it. The demo keeps it in SecureStore.' },
+      { name: 'generateKeys()', sig: '(network) → Promise<GeneratedKeys>', desc: 'Create a new mnemonic and its keys.' },
+      { name: 'restoreBackupFromFile()', sig: '({ filePath, password, dataDir }) → Promise<WalletRestoreResponse>', desc: 'Restore a password backup into a new, empty directory. It runs before a wallet exists, so it is a function of the engine package, not a facade method.' },
     ],
   },
 ];
@@ -192,17 +158,8 @@ export default function DocsScreen() {
 
           {/* Version badges */}
           <View style={styles.badgeRow}>
-            <VersionBadge
-              label="package"
-              value="@utexo/rgb-sdk-rn@1.0.0-beta.41"
-              accent
-            />
-            {Platform.OS === 'android' && (
-              <VersionBadge
-                label="rgb-lib"
-                value="android@0.3.0-beta.14"
-              />
-            )}
+            <VersionBadge label="facade" value="@utexo/rgb-sdk" accent />
+            <VersionBadge label="engine" value="@utexo/rgb-sdk-rn" />
           </View>
 
           {/* Stats bar */}
@@ -229,7 +186,7 @@ export default function DocsScreen() {
 
         <View style={styles.footer}>
           <Text style={styles.footerText}>
-            See the Flows tab to run live end-to-end demos against real infrastructure.
+            Open the RGB Lib tab to use these methods in a wallet.
           </Text>
         </View>
       </ScrollView>

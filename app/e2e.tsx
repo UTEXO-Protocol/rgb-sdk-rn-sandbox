@@ -9,7 +9,7 @@
  * The fixtures arrive as a parameter rather than through `EXPO_PUBLIC_*` env
  * vars because those are inlined into the bundle at build time: a
  * re-provisioned stack would otherwise need a rebuild before the suite could
- * see the new asset id and pubkeys.
+ * see its URLs.
  *
  * The on-screen list renders exactly the markers the host scrapes from logcat,
  * so a run watched on the emulator and a run judged by CI cannot disagree.

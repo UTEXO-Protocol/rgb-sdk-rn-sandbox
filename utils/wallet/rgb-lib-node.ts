@@ -52,7 +52,6 @@ function rgbLibEnv(network: DemoWalletNetwork) {
   }
 }
 
-/** No implicit reuse of an RLN deployment: the two releases need compatible proxies. */
 export function buildRgbLibConfig(network: DemoWalletNetwork) {
   const env = rgbLibEnv(network);
   const indexerUrl = env.indexerUrl?.trim();

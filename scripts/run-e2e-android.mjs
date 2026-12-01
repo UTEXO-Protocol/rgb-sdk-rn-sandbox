@@ -16,11 +16,10 @@
  *
  * Usage:
  *   node scripts/run-e2e-android.mjs                # all scenarios
- *   node scripts/run-e2e-android.mjs --only A,D     # subset
- *   node scripts/run-e2e-android.mjs --only L1,L2,L3,L4  # rgb-lib only, no RLN node
+ *   node scripts/run-e2e-android.mjs --only L1,L6   # subset
  *   node scripts/run-e2e-android.mjs --port 8099    # marker sink port
  *
- * Prerequisites: `./scripts/start-lsp-regtest.sh` (writes the fixtures), an
+ * Prerequisites: `./scripts/start-regtest.sh` (writes the fixtures), an
  * emulator with the demo installed (`yarn android`), and Metro running if the
  * installed build is a dev client.
  */
@@ -31,7 +30,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const DEMO_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-/** The emulator's alias for the host loopback (see `utils/bitcoin-node.ts`). */
+/** The emulator's alias for the host loopback (see `hostUrl` in `e2e/harness.ts`). */
 let EMULATOR_HOST = '10.0.2.2';
 
 // ── args ─────────────────────────────────────────────────────────────────────
@@ -49,7 +48,7 @@ const options = {
   only: argOf('only', ''),
   device: argOf('device', process.env.ANDROID_SERIAL ?? ''),
   port: Number(argOf('port', process.env.RGB_E2E_PORT ?? '8099')),
-  /** Whole-run ceiling: the suite mines, waits for channels, settles HTLCs. */
+  /** Whole-run ceiling: the suite mines blocks and waits for transfers to settle. */
   timeoutSec: Number(argOf('timeout', '2400')),
   /** No marker for this long means the app is wedged, not merely slow. */
   idleSec: Number(argOf('idle-timeout', '420')),
@@ -110,7 +109,7 @@ function loadFixtures() {
   if (!existsSync(options.fixtures)) {
     die(
       `fixtures not found at ${options.fixtures}\n` +
-        '  Bring the stack up first: ./scripts/start-lsp-regtest.sh'
+        '  Bring the stack up first: ./scripts/start-regtest.sh'
     );
   }
   const fx = JSON.parse(readFileSync(options.fixtures, 'utf8'));
@@ -196,7 +195,6 @@ async function main() {
   const serial = requireDevice();
   const fx = loadFixtures();
   const app = loadAppIdentity();
-  if (options.only.split(',').includes('H') && !fx.VSS_URL) die('Scenario H requires VSS_URL in fixtures; start the stack with VSS=1.');
   if (options.platform === 'ios' && !options.noLaunch) {
     const installed = simctl(['get_app_container', options.device, app.pkg, 'app']);
     if (installed.status !== 0) die('Install the demo with npm run ios first.');

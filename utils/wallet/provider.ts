@@ -1,5 +1,5 @@
 import { WebRgbError, WebRgbProvider, type WebRgbOptions } from '@utexo/rgb-sdk/webrgb';
-import type { AnyUtexoWallet } from './wallets';
+import type { RgbLibUtexoWallet } from './wallets';
 import type { WalletConnectBackend, WalletConnectWalletContext } from '@utexo/webrgb-walletconnect';
 import type { RgbBlindReceiveArgs } from '@utexo/webrgb';
 import { MIN_INVOICE_DURATION_SECONDS } from './invoice';
@@ -20,7 +20,7 @@ type ProviderReceivedMint = WebRgbProvider extends { getReceivedMint: infer F }
 
 /** The SDK supplies WebRGB results; the demo adds its operation queue and UI. */
 export function createDemoRgbProvider(
-  wallet: AnyUtexoWallet,
+  wallet: RgbLibUtexoWallet,
   options: DemoProviderOptions,
 ): WalletConnectBackend {
   const { context } = options;

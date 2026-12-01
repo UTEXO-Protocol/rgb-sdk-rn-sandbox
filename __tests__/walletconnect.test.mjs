@@ -10,7 +10,7 @@ const uri = `wc:${'a'.repeat(64)}@2?relay-protocol=irn&symKey=${'b'.repeat(64)}`
 test('scanner and pasted/deep-linked connections resolve to the same URI', () => {
   assert.equal(parseWalletConnectUri(` ${uri} `), uri);
   assert.equal(
-    parseWalletConnectUri(`myapp://wallet?uri=${encodeURIComponent(uri)}`),
+    parseWalletConnectUri(`myapp://rgb-lib?uri=${encodeURIComponent(uri)}`),
     uri
   );
 });
@@ -20,6 +20,7 @@ test('reject payment invoices, malformed keys, expired QR and ambiguous paramete
     'lnbc10invoice',
     'https://example.com',
     `https://example.com/?uri=${encodeURIComponent(uri)}`,
+    `myapp://wallet?uri=${encodeURIComponent(uri)}`,
     `${uri}&expiryTimestamp=1&expiryTimestamp=2`,
     uri.replace('symKey=', 'invalid='),
     `${uri}&symKey=${'c'.repeat(64)}`,

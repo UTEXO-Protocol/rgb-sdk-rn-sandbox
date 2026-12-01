@@ -1,43 +1,23 @@
 import type { BurnDestinationRoute } from '@utexo/rgb-sdk/webrgb';
-import type { WalletProtocol } from '@utexo/rgb-sdk-rn';
-import { isRgbLibWallet, type AnyUtexoWallet } from './wallets';
-import { buildDemoWalletConfig, type DemoWalletNetwork } from '../env';
+import type { RgbLibUtexoWallet } from './wallets';
+import type { DemoWalletNetwork } from '../env';
 import type { ConnectionProfile } from './connection';
-import { describeWalletConfiguration, openSavedWallet } from './node';
 import { deleteSavedRgbLibWallet, describeRgbLibConfiguration, openSavedRgbLibWallet } from './rgb-lib-node';
 
 export interface WalletProfile {
-  protocol: WalletProtocol;
   networkKey: string;
   connection: ConnectionProfile;
   describe(network: DemoWalletNetwork): string;
-  open(network: DemoWalletNetwork, stopped?: AnyUtexoWallet): Promise<{
-    wallet: AnyUtexoWallet; address: string; account: string;
+  open(network: DemoWalletNetwork, stopped?: RgbLibUtexoWallet): Promise<{
+    wallet: RgbLibUtexoWallet; address: string; account: string;
   }>;
   /** Remove this profile's persisted data after its SDK handles have closed. */
-  deleteSaved?(network: DemoWalletNetwork): Promise<void>;
+  deleteSaved(network: DemoWalletNetwork): Promise<void>;
   burnEnabled(network: DemoWalletNetwork): boolean;
-  burnDestinationRoutes?(network: DemoWalletNetwork): readonly BurnDestinationRoute[];
+  burnDestinationRoutes(network: DemoWalletNetwork): readonly BurnDestinationRoute[];
 }
 
-export const rlnProfile: WalletProfile = {
-  protocol: 'RGB_LN',
-  networkKey: 'utexo-demo-wallet-network-v1',
-  connection: {
-    storagePrefix: 'utexo-demo-wallet-webrgb-v2',
-    name: 'UTEXO Demo Wallet',
-    redirect: 'myapp://wallet',
-  },
-  describe: (network) => describeWalletConfiguration(buildDemoWalletConfig(network)),
-  open: (network, stopped) => {
-    if (stopped && stopped.protocol !== 'RGB_LN') throw new Error('Wallet profile mismatch');
-    return openSavedWallet(buildDemoWalletConfig(network), stopped);
-  },
-  burnEnabled: (network) => !!buildDemoWalletConfig(network).unlockParams.ethRpcUrl,
-};
-
 export const rgbLibProfile: WalletProfile = {
-  protocol: 'RGB_L1',
   networkKey: 'utexo-demo-wallet-network-v1-RGB_L1',
   connection: {
     storagePrefix: 'utexo-demo-wallet-webrgb-v2-RGB_L1',
@@ -45,10 +25,7 @@ export const rgbLibProfile: WalletProfile = {
     redirect: 'myapp://rgb-lib',
   },
   describe: describeRgbLibConfiguration,
-  open: (network, stopped) => {
-    if (stopped && !isRgbLibWallet(stopped)) throw new Error('Wallet profile mismatch');
-    return openSavedRgbLibWallet(network, stopped);
-  },
+  open: openSavedRgbLibWallet,
   deleteSaved: deleteSavedRgbLibWallet,
   // The demo bridge routes cover utexo and regtest only.
   burnEnabled: (network) => network === 'utexo' || network === 'regtest',

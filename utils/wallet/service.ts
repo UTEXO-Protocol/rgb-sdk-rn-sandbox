@@ -1,14 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BurnOperations, WEBRGB_READ_METHODS, WEBRGB_WALLET_METHODS, type WebRgbApproval } from '@utexo/rgb-sdk/webrgb';
-import { isRgbLibWallet, type AnyUtexoWallet } from './wallets';
+import type { RgbLibUtexoWallet } from './wallets';
 import { RGB_WALLETCONNECT_METHODS, type WalletConnectWalletContext } from '@utexo/webrgb-walletconnect';
 import { isDemoWalletNetwork, type DemoWalletNetwork } from '../env';
-import { mockFaucetEnabled, mockFaucetRequest } from '../mock-faucet';
 import { createDemoRgbProvider } from './provider';
 import { approvalText } from './approval';
 import { canCancelInvoice, MIN_INVOICE_DURATION_MINUTES } from './invoice';
 import { WalletConnection } from './connection';
-import { rlnProfile, rgbLibProfile, type WalletProfile } from './profiles';
+import { rgbLibProfile, type WalletProfile } from './profiles';
 import { createBurnStore } from './storage';
 import { assertBurnBalance, formatBurnAmount, payoutChainLabel, prepareLocalBurn, type LocalBurnInput } from './burn';
 import type { DemoWalletState, InvoiceKind, WalletAsset } from './types';
@@ -17,15 +16,12 @@ const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : 'Wallet operation failed';
 
 export class DemoWalletService {
-  constructor(readonly profile: WalletProfile = rlnProfile) {
-    this.state = { ...this.state, protocol: profile.protocol };
-  }
+  constructor(readonly profile: WalletProfile) {}
 
   describeConfiguration(network: DemoWalletNetwork) {
     return this.profile.describe(network);
   }
   private state: DemoWalletState = {
-    protocol: 'RGB_LN',
     ready: false,
     busy: false,
     address: '',
@@ -48,9 +44,9 @@ export class DemoWalletService {
     burns: [],
   };
   private listeners = new Set<() => void>();
-  private wallet?: AnyUtexoWallet;
-  private pendingCleanup?: AnyUtexoWallet;
-  private wallets = new Map<DemoWalletNetwork, AnyUtexoWallet>();
+  private wallet?: RgbLibUtexoWallet;
+  private pendingCleanup?: RgbLibUtexoWallet;
+  private wallets = new Map<DemoWalletNetwork, RgbLibUtexoWallet>();
   private networkPromise?: Promise<void>;
   private changingNetwork = false;
   private pairing = false;
@@ -183,7 +179,7 @@ export class DemoWalletService {
 
   /** Delete only the profile/network that the user confirmed in the UI. */
   async deleteWallet(network: DemoWalletNetwork) {
-    if (!this.profile.deleteSaved || this.state.busy || this.state.prompt || this.state.activeRequest || this.pairing) return;
+    if (this.state.busy || this.state.prompt || this.state.activeRequest || this.pairing) return;
     this.set({ busy: true, error: '' });
     try {
       await this.initialize();
@@ -240,7 +236,7 @@ export class DemoWalletService {
   private async open() {
     this.set({ message: 'Opening wallet…' });
     console.info('[Wallet] Opening saved wallet');
-    let wallet: AnyUtexoWallet | undefined;
+    let wallet: RgbLibUtexoWallet | undefined;
     const network = this.state.network;
     try {
       if (this.pendingCleanup) {
@@ -265,7 +261,7 @@ export class DemoWalletService {
         // A burn commits a routed destination: without routes there is none to burn to.
         burnAvailable:
           this.profile.burnEnabled(network) && capabilities.burn && capabilities.consignment
-          && !!this.profile.burnDestinationRoutes?.(network)?.length,
+          && !!this.profile.burnDestinationRoutes(network).length,
         burns,
         message: 'Wallet ready. Fund the address, then prepare receive UTXOs.',
       });
@@ -299,7 +295,7 @@ export class DemoWalletService {
     // Publish one consistent snapshot after sequential native reads.
     const btcBalance = await wallet.getBtcBalance();
     const groups = await wallet.listAssets();
-    // RLN and RGB Lib return different list types; read only the fields both share.
+    // Each schema has its own list type; read only the fields they share.
     type ListedAsset = Pick<WalletAsset, 'assetId' | 'name' | 'precision' | 'balance'> & { ticker?: string };
     const assets: WalletAsset[] = Object.entries(groups).flatMap(([schema, group]) =>
       ((group ?? []) as ListedAsset[]).map((asset) => ({
@@ -312,7 +308,6 @@ export class DemoWalletService {
       })),
     );
     const transfers: DemoWalletState['transfers'] = [];
-    // RLN requires asset_id or txid; unlike rgb-lib it cannot list every transfer at once.
     for (const asset of assets) {
       transfers.push(
         ...(await wallet.listTransfers(asset.assetId)).map((transfer) => ({
@@ -321,14 +316,12 @@ export class DemoWalletService {
         })),
       );
     }
-    if (wallet.protocol === 'RGB_L1') {
-      // The SDK omits asset IDs from unfiltered history; preserve the labels above
-      // and add unknown-asset receives that would otherwise disappear on restart.
-      const known = new Set(transfers.map((transfer) => transfer.idx));
-      transfers.push(...(await wallet.listTransfers())
-        .filter((transfer) => !known.has(transfer.idx))
-        .map((transfer) => ({ ...transfer, assetId: '' })));
-    }
+    // The SDK omits asset IDs from unfiltered history; preserve the labels above
+    // and add unknown-asset receives that would otherwise disappear on restart.
+    const known = new Set(transfers.map((transfer) => transfer.idx));
+    transfers.push(...(await wallet.listTransfers())
+      .filter((transfer) => !known.has(transfer.idx))
+      .map((transfer) => ({ ...transfer, assetId: '' })));
     const burns = await this.burnStore.readAll();
     this.set({
       btcBalance,
@@ -340,7 +333,7 @@ export class DemoWalletService {
   }
 
   /** Local actions use the same queue as dApp requests, so native work cannot overlap. */
-  private async localAction<T>(label: string, action: (wallet: AnyUtexoWallet) => Promise<T>) {
+  private async localAction<T>(label: string, action: (wallet: RgbLibUtexoWallet) => Promise<T>) {
     if (
       !this.wallet ||
       !this.state.ready ||
@@ -371,14 +364,13 @@ export class DemoWalletService {
     return this.localAction('Refresh wallet', async (wallet) => {
       this.set({ refreshing: true });
       await this.operations?.retryPersistence();
-      // L1 uses the facade's refresh(); RLN is still the old wallet (@utexo/rgb-sdk-rn-rln).
-      const result = isRgbLibWallet(wallet) ? await wallet.refresh() : await wallet.refreshTransfers();
+      const result = await wallet.refresh();
       await this.readWalletData();
       const failures = Object.entries(result.transfers).flatMap(([batchId, transfer]) =>
         transfer.failure ? [`Batch ${batchId}: ${transfer.failure.name}: ${transfer.failure.message}`] : [],
       );
       if (failures.length) {
-        console.warn(`[Wallet ${this.profile.protocol}] Refresh incomplete: ${failures.length} transfer batch(es) failed.`);
+        console.warn(`[Wallet] Refresh incomplete: ${failures.length} transfer batch(es) failed.`);
         this.set({ error: failures.join('\n'), message: 'Balances loaded, but some transfers could not refresh.' });
         return;
       }
@@ -396,9 +388,7 @@ export class DemoWalletService {
     const kind = input.kind ?? 'blind';
     return this.localAction(kind === 'witness' ? 'Create witness receive invoice' : 'Create receive invoice', async (wallet) => {
       // A witness invoice receives on a new output of the sender's transaction
-      // instead of a blinded UTXO of this wallet. Only the RGB Lib tab offers it.
-      if (kind === 'witness' && wallet.protocol !== 'RGB_L1')
-        throw new Error('Witness invoices are available in the RGB Lib tab.');
+      // instead of a blinded UTXO of this wallet.
       const amountText = input.amount.trim();
       const amount = amountText ? Number(amountText) : undefined;
       if (amountText && (!/^[1-9][0-9]*$/.test(amountText) || !Number.isSafeInteger(amount)))
@@ -439,7 +429,7 @@ export class DemoWalletService {
   async cancelInvoice(transferIdx: number) {
     return this.localAction('Cancel receive invoice', async (wallet) => {
       const selected = this.state.transfers.find((transfer) => transfer.idx === transferIdx);
-      if (wallet.protocol !== 'RGB_L1' || !selected || !canCancelInvoice(selected))
+      if (!selected || !canCancelInvoice(selected))
         throw new Error('Only a receive invoice still waiting for a counterparty can be cancelled.');
       const batchTransferIdx = selected.batchTransferIdx!;
       const generation = this.generation;
@@ -556,7 +546,7 @@ export class DemoWalletService {
       const generation = this.generation;
       const operations = this.operations;
       const asset = this.state.assets.find((item) => item.assetId === form.assetId);
-      const { params, metadata } = prepareLocalBurn(form, asset, this.state.network, this.profile.burnDestinationRoutes?.(this.state.network));
+      const { params, metadata } = prepareLocalBurn(form, asset, this.state.network, this.profile.burnDestinationRoutes(this.state.network));
       const assertCurrent = () => {
         if (this.wallet !== wallet || generation !== this.generation || !this.state.ready || this.changingNetwork)
           throw new Error('Wallet changed. Review the burn again.');
@@ -597,36 +587,6 @@ export class DemoWalletService {
     });
   }
 
-  async mockFundOrMine(action: 'fund' | 'mine') {
-    if (this.profile.protocol !== 'RGB_LN' || !mockFaucetEnabled(this.state.network)) return;
-    return this.localAction(
-      action === 'fund' ? 'Get test BTC' : 'Mine 3 blocks',
-      async (wallet) => {
-        if (action === 'fund') {
-          const key = `mock-funding-v1:${this.account}`;
-          let requestId = await AsyncStorage.getItem(key);
-          if (!requestId) {
-            const bytes = new Uint8Array(16);
-            crypto.getRandomValues(bytes);
-            requestId = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-            await AsyncStorage.setItem(key, requestId);
-          }
-          await mockFaucetRequest('/fund', { requestId, address: this.state.address });
-          this.set({
-            message: '100,000 regtest sats funded. Prepare receive UTXOs, then mine 3 blocks.',
-          });
-        } else {
-          await mockFaucetRequest('/mine', { blocks: 3 });
-          this.set({
-            message: 'Mined 3 regtest blocks. Allow a few seconds for the indexer to sync.',
-          });
-        }
-        await wallet.refreshWallet();
-        await this.readWalletData();
-      },
-    );
-  }
-
   private enqueue<T>(action: () => Promise<T>): Promise<T> {
     const result = this.queue.then(action);
     this.queue = result.catch(() => undefined);
@@ -655,7 +615,7 @@ export class DemoWalletService {
     const generation = this.generation;
     return createDemoRgbProvider(this.wallet, {
       context,
-      burn: { operations: this.operations!, destinationRoutes: this.profile.burnDestinationRoutes?.(this.state.network) },
+      burn: { operations: this.operations!, destinationRoutes: this.profile.burnDestinationRoutes(this.state.network) },
       burnEnabled: this.state.burnAvailable,
       confirm: (request: WebRgbApproval) => {
         const other = approvalText(request, this.state.network);
@@ -728,9 +688,6 @@ export class DemoWalletService {
 // Fast Refresh can evaluate this module again without resetting Hermes.
 // Preserve the wallet, Core and listeners together until a full app reload.
 const runtime = globalThis as typeof globalThis & {
-  __utexoDemoWallet?: DemoWalletService;
   __utexoDemoRgbLibWallet?: DemoWalletService;
 };
-export const demoWallet = (runtime.__utexoDemoWallet ??= new DemoWalletService());
-
 export const rgbLibWallet = (runtime.__utexoDemoRgbLibWallet ??= new DemoWalletService(rgbLibProfile));

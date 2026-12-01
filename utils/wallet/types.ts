@@ -1,8 +1,6 @@
-import type { WalletProtocol } from '@utexo/rgb-sdk-rn';
-// The shared contract type: the list holds transfers from either engine.
 import type { WalletTransfer } from '@utexo/rgb-sdk-core';
 import type { BurnOperationRecord } from '@utexo/rgb-sdk/webrgb';
-import type { AnyUtexoWallet } from './wallets';
+import type { RgbLibUtexoWallet } from './wallets';
 import type { DemoWalletNetwork } from '../env';
 import type { WalletConnectSession } from '@utexo/webrgb-walletconnect';
 
@@ -16,7 +14,6 @@ export type WalletPrompt = {
   resolve: (approved: boolean) => void;
 };
 export type DemoWalletState = {
-  protocol: WalletProtocol;
   ready: boolean;
   busy: boolean;
   address: string;
@@ -38,7 +35,7 @@ export type DemoWalletState = {
     kind?: InvoiceKind;
     source: string;
   } | null;
-  btcBalance: Awaited<ReturnType<AnyUtexoWallet['getBtcBalance']>> | null;
+  btcBalance: Awaited<ReturnType<RgbLibUtexoWallet['getBtcBalance']>> | null;
   assets: WalletAsset[];
   transfers: (WalletTransfer & { assetId: string })[];
   updatedAt: number | null;

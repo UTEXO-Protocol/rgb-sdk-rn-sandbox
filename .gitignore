@@ -46,7 +46,7 @@ app-example
 /ios
 /android
 
-# stack logs written by scripts/start-lsp-*.sh
+# stack logs written by scripts/start-regtest.sh
 logs/
 
 # large node log dumps pulled for debugging

@@ -1,10 +1,7 @@
 /**
- * RGB_L1 (rgb-lib) half of the e2e harness.
- *
- * The rgb-lib scenarios (L1–L4) run two fresh wallets against the same regtest
- * stack as the RLN scenarios: `sender` issues and sends, `receiver` receives.
- * They share no state with the RLN wallet, so they can run alone
- * (`--only L1,L2,L3,L4`) without booting a Lightning node.
+ * Wallets for the e2e scenarios (L1–L6). They run two fresh RGB_L1 wallets on
+ * the regtest stack: `sender` issues and sends, `receiver` receives. Each is
+ * the @utexo/rgb-sdk facade over the @utexo/rgb-sdk-rn engine.
  */
 import {
   CallbackRgbLibRnKeyProvider,
@@ -46,13 +43,13 @@ let bridgeEndpoint: string | null = null;
  * Taken from the fixtures rather than the bundle, so the bridge can move off
  * :5000, which macOS AirPlay Receiver occupies.
  */
-export function useBridge(fx: E2EFixtures) {
+export function setBridge(fx: E2EFixtures) {
   if (!fx.BRIDGE_URL) throw new Error('e2e fixtures: BRIDGE_URL is missing');
   bridgeEndpoint = `${hostUrl(fx.BRIDGE_URL).replace(/\/$/, '')}/execute`;
 }
 
 async function bridgeCommand(args: string): Promise<string> {
-  if (!bridgeEndpoint) throw new Error('bridge not configured — call useBridge(fx)');
+  if (!bridgeEndpoint) throw new Error('bridge not configured — call setBridge(fx)');
   const response = await fetch(bridgeEndpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -79,7 +76,7 @@ export const mine = (blocks: number) => bridgeCommand(`mine ${blocks}`);
 
 /** A bitcoin-cli command whose result is JSON (bridgeCommand flattens it to a string). */
 export async function bitcoinCliJson<T>(args: string): Promise<T> {
-  if (!bridgeEndpoint) throw new Error('bridge not configured — call useBridge(fx)');
+  if (!bridgeEndpoint) throw new Error('bridge not configured — call setBridge(fx)');
   const response = await fetch(bridgeEndpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -95,12 +92,11 @@ export const sendToAddress = (address: string, btc: number) => bridgeCommand(`se
 export const FEE_RATE = 2;
 
 /**
- * The fixtures describe the RLN unlock body: the indexer is a bare
- * `host:port`. rgb-lib needs the scheme to choose Electrum over Esplora.
+ * The fixtures give the indexer as a bare `host:port`. rgb-lib needs the scheme to choose Electrum over Esplora.
  */
 export function rgbLibUnlockParams(fx: E2EFixtures): RgbLibRnUnlockParams {
   for (const key of ['INDEXER_URL', 'PROXY_ENDPOINT'] as const) {
-    if (!fx[key]) throw new Error(`e2e fixtures: ${key} is missing — re-run scripts/start-lsp-regtest.sh`);
+    if (!fx[key]) throw new Error(`e2e fixtures: ${key} is missing — re-run scripts/start-regtest.sh`);
   }
   const indexer = /^[a-z]+:\/\//.test(fx.INDEXER_URL) ? fx.INDEXER_URL : `tcp://${fx.INDEXER_URL}`;
   return { indexerUrl: hostUrl(indexer), proxyEndpoint: hostUrl(fx.PROXY_ENDPOINT) };
