@@ -59,6 +59,9 @@ const SDK_SECTIONS: Section[] = [
     title: '@utexo/rgb-sdk · backup',
     items: [
       { name: 'exportBackupToFile()', sig: '({ filePath, password }) → Promise<WalletBackupResponse>', desc: 'Write a password backup to a file.' },
+      { name: 'backupToVss()', sig: '() → Promise<number>', desc: 'Upload the wallet state. Returns the server version. Fails with VSS_VERSION_CONFLICT when the server has a version this wallet does not know.' },
+      { name: 'restoreFromVss()', sig: '(options?) → Promise', desc: 'Replace the local state with the cloud backup. Call it after init(), before the wallet connects.' },
+      { name: 'getVssBackupInfo()', sig: '() → Promise<VssBackupInfo>', desc: 'Check the cloud backup.' },
     ],
   },
   {

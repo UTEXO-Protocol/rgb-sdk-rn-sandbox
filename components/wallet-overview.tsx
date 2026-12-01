@@ -3,20 +3,14 @@ import { Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-nativ
 import { AppColors as C } from '@/constants/theme';
 import { type DemoWalletService, type DemoWalletState } from '@/utils/wallet';
 import type { InvoiceKind } from '@/utils/wallet/types';
+import { WalletBackup } from './wallet-backup';
 import { WalletBurn } from './wallet-burn';
+import { WalletButton } from './wallet-button';
 import { burnPayout, LOCAL_BURN_ORIGIN, payoutChainLabel } from '@/utils/wallet/burn';
 import { canCancelInvoice, MIN_INVOICE_DURATION_MINUTES } from '@/utils/wallet/invoice';
 
-type Tab = 'Assets' | 'Receive' | 'Burn' | 'Activity' | 'Tools';
-
-export function WalletButton({ title, onPress, disabled = false, destructive = false }: {
-  title: string; onPress: () => void; disabled?: boolean; destructive?: boolean;
-}) {
-  return <Pressable accessibilityRole="button" accessibilityState={{ disabled }}
-    disabled={disabled} onPress={onPress} style={[styles.button, destructive && styles.destructiveButton, disabled && styles.disabled]}>
-    <Text style={[styles.buttonText, destructive && styles.error]}>{title}</Text>
-  </Pressable>;
-}
+const TABS = ['Assets', 'Receive', 'Burn', 'Activity', 'Backup', 'Tools'] as const;
+type Tab = (typeof TABS)[number];
 
 function BalanceRows({ balance, unit }: {
   balance: { spendable: number; settled: number; future: number }; unit: string;
@@ -64,7 +58,7 @@ export function WalletOverview({ state, wallet }: { state: DemoWalletState; wall
 
   return <View style={styles.card}>
     <View style={styles.tabs}>
-      {(['Assets', 'Receive', 'Burn', 'Activity', 'Tools'] as const).map((value) =>
+      {TABS.map((value) =>
         <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: tab === value }}
           style={[styles.tab, tab === value && styles.selectedTab]} onPress={() => { setTab(value); setFeedback(''); }}>
           <Text style={[styles.text, tab === value && styles.selectedText]}>{value}</Text>
@@ -215,6 +209,8 @@ export function WalletOverview({ state, wallet }: { state: DemoWalletState; wall
       })}
     </>}
 
+    {tab === 'Backup' && <WalletBackup state={state} wallet={wallet} disabled={disabled} />}
+
     {tab === 'Tools' && <>
       <Text style={styles.heading}>RGB UTXO setup</Text>
       <Text style={styles.text}>Fund your BTC address, then create receive UTXOs. Creating them uses a Bitcoin transaction at 2 sat/vB.</Text>
@@ -232,8 +228,8 @@ export function WalletOverview({ state, wallet }: { state: DemoWalletState; wall
 
 const styles = StyleSheet.create({
   card: { padding: 16, gap: 14, borderWidth: 1, borderColor: C.border, borderRadius: 12, backgroundColor: C.bgCard },
-  tabs: { flexDirection: 'row', gap: 3 },
-  tab: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 8 },
+  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 3 },
+  tab: { flexGrow: 1, alignItems: 'center', paddingVertical: 10, paddingHorizontal: 3, borderRadius: 8 },
   selectedTab: { backgroundColor: C.primaryBg, borderColor: C.primary },
   selectedText: { color: C.primary, fontWeight: '700' },
   row: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 6 },
@@ -249,9 +245,6 @@ const styles = StyleSheet.create({
   item: { gap: 10, borderTopWidth: 1, borderColor: C.border, paddingTop: 14 },
   choice: { padding: 12, borderWidth: 1, borderColor: C.border, borderRadius: 8 },
   input: { color: C.textPrimary, backgroundColor: C.bgInput, padding: 12, borderRadius: 8, borderWidth: 1, borderColor: C.border, minHeight: 46 },
-  button: { backgroundColor: C.primaryBg, borderColor: C.primary, borderWidth: 1, padding: 13, borderRadius: 8, alignItems: 'center' },
-  buttonText: { color: C.textPrimary, fontWeight: '600', fontSize: 14 },
-  destructiveButton: { backgroundColor: 'transparent', borderColor: C.error },
   disabled: { opacity: 0.4 },
   error: { color: C.error, lineHeight: 21 },
   success: { color: C.success },

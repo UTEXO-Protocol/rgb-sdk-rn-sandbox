@@ -6,9 +6,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Expo + Expo Router demo of an on-chain RGB wallet (RGB_L1). It uses the `@utexo/rgb-sdk` facade over the `@utexo/rgb-sdk-rn` engine. There is no Lightning (RLN) code. Do not add `@utexo/rgb-sdk-rn@1.0.0-beta.40` back for it: it registers the same `RgbLib` TurboModule and ships `RGBLib`, so it clashes with the engine.
 
-`package.json` pins the published `@utexo/rgb-sdk@1.0.0-beta.14`, `@utexo/rgb-sdk-core@1.0.0-beta.12` and `@utexo/rgb-sdk-rn@1.0.0-beta.44` (native bridge version 10).
+`package.json` pins the published `@utexo/rgb-sdk@1.0.0-beta.14`, `@utexo/rgb-sdk-core@1.0.0-beta.12` and `@utexo/rgb-sdk-rn@1.0.0-beta.44` (native bridge version 10). VSS cloud backup and the right amounts of outgoing transfers need this engine release; the tests check both.
 
-Docs: `README.md`, `docs/wallet-integration.md` (the wallet, burns, WebRGB) and `e2e/README.md`.
+Docs: `README.md`, `docs/wallet-integration.md` (the wallet, backups, burns, WebRGB) and `e2e/README.md`.
 
 ## Commands
 
@@ -28,7 +28,7 @@ npx tsc --noEmit
 npm run lint
 
 # Regtest stack and e2e
-RGBLN_REPO=/path/to/rgb-lightning-node ./scripts/start-regtest.sh
+VSS=1 RGBLN_REPO=/path/to/rgb-lightning-node ./scripts/start-regtest.sh
 npm run test:e2e -- --platform ios
 ```
 
@@ -40,6 +40,7 @@ npm run test:e2e -- --platform ios
 - Import from `@utexo/rgb-sdk-rn` only what is needed before a wallet exists (`RgbLibRn`, `CallbackRgbLibRnKeyProvider`, `generateKeys`, `restoreBackupFromFile`), and constants and types. WebRGB comes from `@utexo/rgb-sdk/webrgb`.
 - Never change the storage names in `utils/wallet/profiles.ts` and `utils/wallet/rgb-lib-node.ts` (SecureStore keys, directories, network key, WalletConnect prefix) or the account and burn journal names. Existing wallets would not be found. A test in `__tests__/walletconnect-runtime.test.mjs` pins them.
 - Only one wallet may own a directory. A wallet that failed to close must be closed before another one opens.
+- VSS: upload only when the user asks, and never retry a `VSS_VERSION_CONFLICT`. `restoreFromVss()` runs after `init()` and before the wallet connects.
 - Never log or show the mnemonic.
 - Expo inlines `EXPO_PUBLIC_*` only when the full name is in the code, so `process.env[name]` does not work. Put local values in `.env.local`.
 
@@ -48,10 +49,10 @@ npm run test:e2e -- --platform ios
 | Path | Role |
 | --- | --- |
 | `app/(tabs)/` | `index.tsx` (Docs) and `rgb-lib.tsx` (the wallet) |
-| `app/e2e.tsx`, `e2e/` | e2e suite (L1–L6), opened by deep link |
+| `app/e2e.tsx`, `e2e/` | e2e suite (L1–L9), opened by deep link |
 | `components/wallet-*.tsx` | wallet UI |
 | `utils/wallet/service.ts` | wallet actions, approvals and screen state; operations run one at a time |
-| `utils/wallet/rgb-lib-node.ts` | settings; opens and deletes the wallet |
+| `utils/wallet/rgb-lib-node.ts` | settings; opens, backs up, restores and deletes the wallet |
 | `utils/wallet/profiles.ts` | storage names, wallet operations and burn payout routes |
 | `utils/wallet/provider.ts`, `connection.ts` | WebRGB provider and WalletConnect |
 | `utils/env.ts` | networks and default endpoints |

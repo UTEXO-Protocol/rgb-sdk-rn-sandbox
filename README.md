@@ -8,7 +8,7 @@ There is no Lightning in this demo.
 | Tab | What it shows |
 | --- | --- |
 | **Docs** | The SDK methods that the demo uses |
-| **RGB Lib** | Balances, invoices, transfers, burns, and websites connected through WalletConnect |
+| **RGB Lib** | Balances, invoices, transfers, burns, backups, and websites connected through WalletConnect |
 
 See [Wallet integration](docs/wallet-integration.md) for how the wallet works
 and [e2e/README.md](e2e/README.md) for the tests on a device.
@@ -33,14 +33,15 @@ const balance = await wallet.getBtcBalance(); // the first online call connects
 await wallet.dispose();
 ```
 
-The demo creates wallets in two places: `openSavedRgbLibWallet` in
+The demo creates wallets in two places: `createRgbLibWallet` in
 `utils/wallet/rgb-lib-node.ts` and `bootRgbLibWallet` in `e2e/rgb-lib-harness.ts`.
 
 Some imports still come from the engine package, because they are used before a
 wallet exists: `RgbLibRn`, `CallbackRgbLibRnKeyProvider`, `generateKeys` and
 `restoreBackupFromFile`. A password backup is restored into a new, empty
-directory, and the wallet is created on that directory afterwards (e2e scenario
-L4). WebRGB comes from `@utexo/rgb-sdk/webrgb`.
+directory, and the wallet is created on that directory afterwards. A cloud (VSS)
+backup is restored with `wallet.restoreFromVss()`, after `init()` and before the
+wallet connects. WebRGB comes from `@utexo/rgb-sdk/webrgb`.
 
 ## Install and run
 
@@ -53,6 +54,10 @@ npm run ios        # or: npm run android
 Expo Go cannot load the native module. After an SDK update, run
 `npm run ios:pod-install` and build the app again.
 
+Cloud backup (the **Backup** tab and scenarios L7–L9) needs
+`@utexo/rgb-sdk-rn@1.0.0-beta.44` (native bridge version 10), which
+`package.json` installs.
+
 ## Configuration
 
 Copy the settings you need from [`.env.example`](.env.example) to `.env.local`,
@@ -63,7 +68,7 @@ and an RGB proxy with protocol 1.0. Public signet and mainnet have defaults.
 ## Local regtest
 
 ```bash
-RGBLN_REPO=/path/to/rgb-lightning-node ./scripts/start-regtest.sh
+VSS=1 RGBLN_REPO=/path/to/rgb-lightning-node ./scripts/start-regtest.sh
 ```
 
 The script starts bitcoind, electrs, an RGB proxy, a bridge for funding and
@@ -84,6 +89,7 @@ For the RGB Lib tab, use these addresses in `.env.local`:
 ```dotenv
 EXPO_PUBLIC_RGB_LIB_REGTEST_INDEXER_URL=tcp://127.0.0.1:50001
 EXPO_PUBLIC_RGB_LIB_REGTEST_PROXY_ENDPOINT=rpc://127.0.0.1:3003/json-rpc
+EXPO_PUBLIC_RGB_LIB_REGTEST_VSS_URL=http://127.0.0.1:8181/vss
 ```
 
 Use `10.0.2.2` instead of `127.0.0.1` on an Android emulator. A physical phone
@@ -96,5 +102,5 @@ and bridge listen only on `127.0.0.1`.
 npm run test:walletconnect
 npx tsc --noEmit
 npm run lint
-npm run test:e2e -- --platform ios    # needs the regtest stack and the app
+npm run test:e2e -- --platform ios    # needs the regtest stack with VSS=1 and the app
 ```

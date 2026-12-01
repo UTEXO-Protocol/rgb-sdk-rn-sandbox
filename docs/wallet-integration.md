@@ -59,7 +59,9 @@ is checked again after approval, and decimal amounts are converted without round
 | `utils/wallet/provider.ts` | Connects the SDK's `WebRgbProvider` to the app's request queue and approval UI |
 | `utils/wallet/service.ts` | Wallet actions, prompts and screen state |
 | `utils/wallet/storage.ts` | Persists burn records through the SDK's `BurnOperations` store |
-| `utils/wallet/rgb-lib-node.ts` | Opens and deletes the RGB Lib wallet |
+| `utils/wallet/rgb-lib-node.ts` | Opens, backs up, restores and deletes the RGB Lib wallet |
+| `utils/wallet/backup.ts` | Messages for failed backups and restores |
+| `components/wallet-backup.tsx` | Backup tab |
 | `utils/wallet/burn.ts` | Local burn input validation, exact amounts and payout details |
 | `components/wallet-burn.tsx` | Local burn form and saved transaction details |
 
@@ -69,10 +71,15 @@ WebRGB protocol mapping.
 
 `package.json` installs the published `@utexo/rgb-sdk@1.0.0-beta.14`
 (WebRGB 0.2), `@utexo/rgb-sdk-core@1.0.0-beta.12` and
-`@utexo/rgb-sdk-rn@1.0.0-beta.44` (native bridge version 10) from npm. After an SDK update, run `npm run ios:pod-install` and rebuild the app with `npm run ios` or `npm run android`.
+`@utexo/rgb-sdk-rn@1.0.0-beta.44` (VSS, native bridge version 10) from npm. After an SDK update, run `npm run ios:pod-install` and rebuild the app with `npm run ios` or `npm run android`.
 
 Transfer amounts come directly from the SDK as exact `amountBaseUnits` strings,
-and the demo shows them unchanged.
+and the demo shows them unchanged. In Activity and in WebRGB history, a partial
+send or burn shows the amount sent or burned, and each transfer of an inflation
+of several amounts shows its own amount. `@utexo/rgb-sdk-rn` up to
+`1.0.0-beta.43` showed the change or the total instead. A test in
+`__tests__/webrgb-integration.test.mjs` and the e2e scenarios L2–L5, L7 and L9
+check the amounts.
 
 ## Configuration
 
@@ -106,7 +113,8 @@ The tab creates `new UTEXOWallet({ engine: new RgbLibRn(params, keys) })`: the
 facade is from `@utexo/rgb-sdk` and the engine from `@utexo/rgb-sdk-rn`.
 It provides balances, asset and pending-transfer history, receive invoices,
 receive UTXO preparation, refresh and WalletConnect. Each network has its own keys
-and a `wallet-connect-v1/RGB_L1/<network>/default/taproot` folder. These names, the network
+and a `wallet-connect-v1/RGB_L1/<network>/default` folder (the wallet is in `taproot`,
+or in `restored-<time>` after a password restore). These names, the network
 preference, the WalletConnect storage prefix and the burn journal keys must not
 change, or the app will not find existing wallets and their data. An approval
 badge indicates a pending request while another tab is open; the confirmation
@@ -121,6 +129,39 @@ storage names, the wallet operations and the burn payout routes.
 and reads it through `CallbackRgbLibRnKeyProvider`. RGB Lib account identifiers
 use the `RGB-L1-` prefix (CAIP account characters do not allow underscores).
 Failed native cleanup retains the handle and must succeed before another open.
+
+### Backup
+
+The **Backup** tab needs `@utexo/rgb-sdk-rn@1.0.0-beta.44` or
+newer (native bridge version 10). There are two independent backups:
+
+- **Cloud (VSS)** has no password: its keys come from the recovery phrase.
+  Nothing is uploaded automatically. An upload replaces only the version this
+  wallet uploaded or restored; otherwise it fails with `VSS_VERSION_CONFLICT`,
+  and the demo explains it and never retries. **Restore from cloud** closes the
+  wallet, calls `restoreFromVss({ overwrite: true })` after `init()` and before
+  connecting, then opens the wallet. **Check cloud backup** downloads the whole
+  backup. "No changes since the last backup" counts password backups too, so it
+  does not mean the cloud is up to date.
+- **Password** uses `wallet.exportBackupToFile`, and `restoreBackupFromFile`
+  from `@utexo/rgb-sdk-rn` for the newest file. The restore runs before a wallet
+  exists, so it is not a facade method. Files are in `default/backups`. A restore goes into a new
+  `restored-<time>` directory and is opened there offline with the saved keys.
+  Only then does the demo switch to that directory and delete the old one, so a
+  wrong password or a failed restore keeps the current wallet. A wallet restored
+  from a file cannot replace an existing cloud backup until it restores from
+  the cloud.
+
+Each restore asks for confirmation, disconnects websites and drops changes made
+after that backup. **Delete wallet** also deletes the password backups and keys,
+but not the cloud backup. The demo cannot show or import a recovery phrase or
+move a backup file off the device, so it cannot restore a wallet on another
+phone. The e2e scenarios L4 and L7–L9 cover restores into new installs with the
+same mnemonic (`e2e/README.md`).
+
+The server comes from `EXPO_PUBLIC_RGB_LIB_<UTEXO|SIGNET|MAINNET|REGTEST>_VSS_URL`,
+or the SDK default for the network. Regtest has no default, so cloud backup is
+off there without this setting. The wallet parameters show the server in use.
 
 ### Endpoints
 
@@ -139,6 +180,8 @@ EXPO_PUBLIC_RGB_LIB_UTEXO_EVM_RPC_URLS={"42161":"https://arb1.arbitrum.io/rpc"}
 # Alternatively, configure the Local regtest selection:
 EXPO_PUBLIC_RGB_LIB_REGTEST_INDEXER_URL=tcp://your-regtest-host:50001
 EXPO_PUBLIC_RGB_LIB_REGTEST_PROXY_ENDPOINT=rpc://your-compatible-proxy:3000/json-rpc
+# Cloud backup on regtest:
+# EXPO_PUBLIC_RGB_LIB_REGTEST_VSS_URL=http://your-regtest-host:8181/vss
 # EXPO_PUBLIC_RGB_LIB_REGTEST_EVM_RPC_URLS={"31337":"http://your-regtest-evm:8545"}
 
 # Mainnet: rgb-lib opens IFA and BFA only with this flag; without it the wallet

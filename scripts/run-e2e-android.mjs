@@ -16,7 +16,7 @@
  *
  * Usage:
  *   node scripts/run-e2e-android.mjs                # all scenarios
- *   node scripts/run-e2e-android.mjs --only L1,L6   # subset
+ *   node scripts/run-e2e-android.mjs --only L1,L7   # subset
  *   node scripts/run-e2e-android.mjs --port 8099    # marker sink port
  *
  * Prerequisites: `./scripts/start-regtest.sh` (writes the fixtures), an
@@ -195,6 +195,8 @@ async function main() {
   const serial = requireDevice();
   const fx = loadFixtures();
   const app = loadAppIdentity();
+  for (const id of ['L7', 'L8', 'L9'])
+    if (options.only.split(',').includes(id) && !fx.VSS_URL) die(`Scenario ${id} requires VSS_URL in fixtures; start the stack with VSS=1.`);
   if (options.platform === 'ios' && !options.noLaunch) {
     const installed = simctl(['get_app_container', options.device, app.pkg, 'app']);
     if (installed.status !== 0) die('Install the demo with npm run ios first.');

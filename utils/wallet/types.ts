@@ -1,4 +1,4 @@
-import type { WalletTransfer } from '@utexo/rgb-sdk-core';
+import type { VssBackupInfo, WalletTransfer } from '@utexo/rgb-sdk-core';
 import type { BurnOperationRecord } from '@utexo/rgb-sdk/webrgb';
 import type { RgbLibUtexoWallet } from './wallets';
 import type { DemoWalletNetwork } from '../env';
@@ -44,6 +44,10 @@ export type DemoWalletState = {
   lastRequest: { method: string; status: 'completed' | 'failed'; error?: string } | null;
   burnAvailable: boolean;
   burns: BurnOperationRecord[];
+  /** The last cloud backup check or upload of this session. */
+  cloudBackup: VssBackupInfo | null;
+  /** When the newest password backup on this device was saved. */
+  backupSavedAt: number | null;
 };
 
 export type WalletAsset = {

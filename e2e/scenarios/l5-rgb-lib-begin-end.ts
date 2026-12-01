@@ -5,7 +5,8 @@
  * a declined burn gives its inputs back, an approved burn reports the exact
  * fee of the transaction that reaches the chain, and repeating an end step
  * with the same signed PSBT returns the same result instead of a second
- * submission. Also covers the other begin/end pairs.
+ * submission. Also covers the other begin/end pairs, and checks that each
+ * burn, inflation and send shows its own amount in the history.
  */
 import {
   CallbackRgbLibRnKeyProvider,
@@ -17,7 +18,9 @@ import { UTEXOWallet } from '@utexo/rgb-sdk';
 import { assert, assertEq, waitFor } from '../harness';
 import {
   FEE_RATE,
+  expectInflation,
   expectRejects,
+  expectTransfer,
   freshDir,
   fundWallet,
   bitcoinCliJson,
@@ -29,6 +32,7 @@ import {
 } from '../rgb-lib-harness';
 
 const ISSUED = 5_000;
+const INFLATIONS = [200, 100];
 const INFLATED = 300;
 const DECLINED_BURN = 700;
 const BURNED = 1_200;
@@ -147,10 +151,7 @@ export async function scenarioL5(ctx: RgbLibScenarioContext): Promise<void> {
 
     await step('burnEnd after settlement returns the same result', async () => {
       assertSame(await flows.burnEnd({ signedPsbt }), ended, 'burnEnd after settlement');
-      const burn = (await wallet.listTransfers(assetId)).find((t) => t.txid === begun.txid);
-      assertEq(burn?.kind, 'Burn', 'transfer kind');
-      assertEq(burn?.status, 'Settled', 'transfer status');
-      return { kind: burn?.kind, status: burn?.status };
+      return expectTransfer(wallet, assetId, { txid: begun.txid }, 'Burn', BURNED);
     }, (r) => r);
 
     await step('the burn consignment can be read', async () => {
@@ -161,13 +162,14 @@ export async function scenarioL5(ctx: RgbLibScenarioContext): Promise<void> {
 
     // ── the other pairs ────────────────────────────────────────────────────
     await step('inflateBegin and End, repeated', async () => {
-      const unsigned = await flows.inflateBegin({ assetId, inflationAmounts: [INFLATED], feeRate: FEE_RATE });
+      const unsigned = await flows.inflateBegin({ assetId, inflationAmounts: INFLATIONS, feeRate: FEE_RATE });
       const signed = await psbt.signPsbt(unsigned);
       const first = await flows.inflateEnd({ signedPsbt: signed });
       assertSame(await flows.inflateEnd({ signedPsbt: signed }), first, 'repeated inflateEnd');
       await settle('inflation to settle', [wallet], async () =>
         (await settledBalance(wallet, assetId)) === ISSUED - BURNED + INFLATED
       );
+      await expectInflation(wallet, assetId, first.txid, INFLATIONS);
       return first;
     }, (r) => r);
 
@@ -193,6 +195,11 @@ export async function scenarioL5(ctx: RgbLibScenarioContext): Promise<void> {
         (await settledBalance(receiver, assetId)) === SENT
       );
       assertSame(await flows.onchainSendEnd({ signedPsbt: signed }), first, 'onchainSendEnd after settlement');
+      await expectTransfer(receiver, assetId, { recipientId: receive.recipientId }, 'ReceiveBlind', SENT);
+      await settle('send to settle at the sender', [wallet], async () =>
+        (await wallet.listTransfers(assetId)).some((t) => t.txid === first.txid && t.status === 'Settled')
+      );
+      await expectTransfer(wallet, assetId, { txid: first.txid }, 'Send', SENT);
       return { ...first, statusAfterEnd: status };
     }, (r) => r);
 

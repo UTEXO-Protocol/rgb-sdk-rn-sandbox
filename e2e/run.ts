@@ -1,7 +1,7 @@
 /**
  * rn e2e orchestrator (MIGRATION-PLAN-v3 §6.0m).
  *
- * Two wallets for L1–L6, which share state: later scenarios need what the
+ * Two wallets for L1–L9, which share state: later scenarios need what the
  * earlier ones produce (L1's funded wallets, L2's asset). A scenario that fails
  * is recorded and the run continues, so one failure does not hide the others.
  *
@@ -23,6 +23,9 @@ import { scenarioL3 } from './scenarios/l3-rgb-lib-bfa-burn';
 import { scenarioL4 } from './scenarios/l4-rgb-lib-backup';
 import { scenarioL5 } from './scenarios/l5-rgb-lib-begin-end';
 import { scenarioL6 } from './scenarios/l6-rgb-lib-webrgb-v02';
+import { scenarioL7 } from './scenarios/l7-rgb-lib-vss';
+import { scenarioL8 } from './scenarios/l8-rgb-lib-vss-conflicts';
+import { scenarioL9 } from './scenarios/l9-rgb-lib-backup-and-vss';
 
 interface Scenario {
   id: string;
@@ -37,13 +40,16 @@ const SCENARIOS: Scenario[] = [
   { id: 'L4', title: 'rgb-lib backup & restore', run: scenarioL4 },
   { id: 'L5', title: 'rgb-lib prepare, approve, submit', run: scenarioL5 },
   { id: 'L6', title: 'rgb-lib WebRGB 0.2 & mainnet schemas', run: scenarioL6 },
+  { id: 'L7', title: 'rgb-lib VSS backup & restore', run: scenarioL7 },
+  { id: 'L8', title: 'rgb-lib VSS conflicts & failures', run: scenarioL8 },
+  { id: 'L9', title: 'rgb-lib password backup with VSS', run: scenarioL9 },
 ];
 
 export const SCENARIO_IDS = SCENARIOS.map((s) => s.id);
 
 export interface RunOptions {
   fixtures: unknown;
-  /** Subset of scenario ids to run, e.g. ['L1','L6']. Defaults to all. */
+  /** Subset of scenario ids to run, e.g. ['L1','L7']. Defaults to all. */
   only?: string[];
   /** Host marker sink (`http://10.0.2.2:<port>`); omit to run screen-only. */
   sink?: string | null;

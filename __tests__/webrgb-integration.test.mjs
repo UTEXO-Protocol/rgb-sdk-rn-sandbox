@@ -117,6 +117,19 @@ test('transfer history keeps exact amounts from the real engine to the website',
   assert.equal(reads, 2, 'A revoked session cannot read native history');
 });
 
+// rgb-lib puts the burned amount in requestedAssignment and the change in
+// assignments. Needs @utexo/rgb-sdk-rn 1.0.0-beta.44 or newer.
+test('a partial burn reports the burned amount, never its change', async () => {
+  const provider = historyProvider({
+    isDisposed: () => false,
+    listTransfers: (id) => engineTransfers([
+      { idx: 1, kind: 'Burn', requestedAssignment: fungible('100000'), assignments: [fungible('900000')] },
+      { idx: 2, kind: 'Burn', assignments: [fungible('900000')] },
+    ].map((record) => nativeTransfer({ txid: 'ab'.repeat(32), ...record })), id),
+  }, new AbortController().signal);
+  const transfers = await provider.listTransfers('rgb:burn-amount');
+  assert.deepEqual(transfers.map((transfer) => transfer.amountBaseUnits), ['100000', undefined]);
+});
 const { createDemoRgbProvider } = module.exports;
 
 test('receive invoices keep a three-hour mint window through SDK approval and native creation', async () => {

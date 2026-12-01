@@ -3,7 +3,7 @@
  *
  * The sender issues an NIA asset and sends it twice: to a blinded UTXO and to
  * a witness (address-style) invoice. Each send must settle on both sides and
- * move exactly the invoiced amount. Leaves `niaAssetId` for L3/L4.
+ * move exactly the invoiced amount, which both histories show. Leaves `niaAssetId` for L3/L4.
  *
  * Before and after the witness send it also calls `getReceivedMint` on the real
  * engine, natively and through WebRGB. An NIA receive is not a BFA mint, so the
@@ -15,7 +15,7 @@ import { expectFields, expectNoWireKeys, HEX_32 } from '@utexo/rgb-sdk-core/conf
 import { BurnOperations, WebRgbProvider } from '@utexo/rgb-sdk/webrgb';
 
 import { assert, assertEq } from '../harness';
-import { settle, settledBalance, type RgbLibScenarioContext } from '../rgb-lib-harness';
+import { expectTransfer, settle, settledBalance, type RgbLibScenarioContext } from '../rgb-lib-harness';
 
 const ISSUED = 10_000;
 const BLIND_AMOUNT = 1_000;
@@ -100,16 +100,10 @@ export async function scenarioL2(ctx: RgbLibScenarioContext): Promise<void> {
     return { sender: sent, receiver: await settledBalance(receiver, asset.assetId) };
   }, (b) => b);
 
-  await step('transfers are Settled', async () => {
-    const out = (await sender.listTransfers(asset.assetId)).find((t) => t.txid === blindSend.txid);
-    const inc = (await receiver.listTransfers(asset.assetId)).find((t) => t.recipientId === blind.recipientId);
-    assert(out && inc, 'both wallets must list the transfer');
-    assertEq(out.kind, 'Send', 'sender transfer kind');
-    assertEq(inc.kind, 'ReceiveBlind', 'receiver transfer kind');
-    assertEq(out.status, 'Settled', 'sender transfer status');
-    assertEq(inc.status, 'Settled', 'receiver transfer status');
-    return { sender: out.status, receiver: inc.status };
-  }, (s) => s);
+  await step('transfers are Settled, with the sent amount', async () => ({
+    sender: await expectTransfer(sender, asset.assetId, { txid: blindSend.txid }, 'Send', BLIND_AMOUNT),
+    receiver: await expectTransfer(receiver, asset.assetId, { recipientId: blind.recipientId }, 'ReceiveBlind', BLIND_AMOUNT),
+  }), (t) => t);
 
   // ── witness receive ────────────────────────────────────────────────────────
   const witness = await step(
@@ -163,9 +157,8 @@ export async function scenarioL2(ctx: RgbLibScenarioContext): Promise<void> {
   await step('balances after witness send', async () => {
     const sent = await settledBalance(sender, asset.assetId);
     assertEq(sent, ISSUED - BLIND_AMOUNT - WITNESS_AMOUNT, 'sender settled balance');
-    const inc = (await receiver.listTransfers(asset.assetId)).find((t) => t.recipientId === witness.recipientId);
-    assert(inc, 'receiver must list the witness transfer');
-    assertEq(inc.kind, 'ReceiveWitness', 'receiver witness transfer kind');
+    await expectTransfer(sender, asset.assetId, { txid: witnessSend.txid }, 'Send', WITNESS_AMOUNT);
+    await expectTransfer(receiver, asset.assetId, { recipientId: witness.recipientId }, 'ReceiveWitness', WITNESS_AMOUNT);
     return { sender: sent };
   }, (b) => b);
   await step('getReceivedMint after the send settles: still no mint', async () => {

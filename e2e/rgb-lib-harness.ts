@@ -1,5 +1,5 @@
 /**
- * Wallets for the e2e scenarios (L1–L6). They run two fresh RGB_L1 wallets on
+ * Wallets for the e2e scenarios (L1–L9). They run two fresh RGB_L1 wallets on
  * the regtest stack: `sender` issues and sends, `receiver` receives. Each is
  * the @utexo/rgb-sdk facade over the @utexo/rgb-sdk-rn engine.
  */
@@ -13,7 +13,7 @@ import { UTEXOWallet } from '@utexo/rgb-sdk';
 import * as FileSystem from 'expo-file-system/legacy';
 import { documentDirectory } from 'expo-file-system/legacy';
 
-import { assert, hostUrl, waitFor, type E2EFixtures } from './harness';
+import { assert, assertEq, hostUrl, waitFor, type E2EFixtures } from './harness';
 
 export type RgbLibRn = UTEXOWallet<RgbLibEngine>;
 
@@ -112,23 +112,36 @@ export async function freshDir(label: string): Promise<string> {
 /**
  * Open an RGB_L1 wallet and connect it. A fresh mnemonic and directory unless
  * given: a restore passes the restored `storageDirPath` and the original
- * mnemonic.
+ * mnemonic. `vssUrl` turns VSS on (regtest has it off by default);
+ * `connect: false` stops after `init()`, where `restoreFromVss()` is allowed.
  */
 export async function bootRgbLibWallet(
   unlockParams: RgbLibRnUnlockParams,
-  opts: { label: string; mnemonic?: string; storageDirPath?: string }
+  opts: {
+    label: string;
+    mnemonic?: string;
+    storageDirPath?: string;
+    vssUrl?: string;
+    connect?: boolean;
+    witnessVersion?: 'taproot' | 'segwit-v0';
+  }
 ): Promise<RgbLibBoot> {
   const mnemonic = opts.mnemonic ?? (await generateKeys('regtest')).mnemonic;
   const storageDirPath = opts.storageDirPath ?? (await freshDir(opts.label));
   const wallet = new UTEXOWallet({
     engine: new RgbLibEngine(
-      { network: 'regtest', storageDirPath, witnessVersion: 'taproot' },
+      {
+        network: 'regtest',
+        storageDirPath,
+        witnessVersion: opts.witnessVersion ?? 'taproot',
+        ...(opts.vssUrl ? { vssUrl: opts.vssUrl } : {}),
+      },
       new CallbackRgbLibRnKeyProvider(async () => mnemonic),
     ),
   });
   try {
     await wallet.init();
-    await wallet.unlock(unlockParams);
+    if (opts.connect !== false) await wallet.unlock(unlockParams);
   } catch (error) {
     await wallet.dispose().catch(() => undefined);
     throw error;
@@ -188,6 +201,69 @@ export async function settledBalance(wallet: RgbLibRn, assetId: string): Promise
     if (error instanceof Error && error.message.includes('AssetNotFound')) return 0;
     throw error;
   }
+}
+
+/**
+ * `wallet` must list exactly one transfer with this txid or recipient, Settled,
+ * with `amount` as its own amount. For an outgoing transfer that is what was
+ * sent or burned, never the change.
+ */
+export async function expectTransfer(
+  wallet: RgbLibRn,
+  assetId: string,
+  by: { txid: string } | { recipientId: string },
+  kind: string,
+  amount: number
+) {
+  const found = (await wallet.listTransfers(assetId)).filter((t) =>
+    'txid' in by ? t.txid === by.txid : t.recipientId === by.recipientId);
+  assertEq(found.length, 1, `${kind} transfers for ${JSON.stringify(by)}`);
+  const [transfer] = found;
+  assertEq(transfer.kind, kind, 'transfer kind');
+  assertEq(transfer.status, 'Settled', `${kind} status`);
+  assertEq(transfer.amount, amount, `${kind} amount`);
+  assertEq(transfer.amountBaseUnits, String(amount), `${kind} amountBaseUnits`);
+  return { kind, status: transfer.status, amount: transfer.amount };
+}
+
+/** An inflation has one transfer per amount, each with its own amount. */
+export async function expectInflation(wallet: RgbLibRn, assetId: string, txid: string, amounts: number[]) {
+  const rows = (await wallet.listTransfers(assetId)).filter((t) => t.txid === txid);
+  for (const row of rows) {
+    assertEq(row.kind, 'Inflation', 'inflation transfer kind');
+    assertEq(row.amountBaseUnits, String(row.amount), 'inflation amountBaseUnits');
+  }
+  const sorted = (values: unknown[]) => JSON.stringify(values.map(Number).sort((a, b) => a - b));
+  assertEq(sorted(rows.map((t) => t.amount)), sorted(amounts), 'inflation amounts');
+}
+
+/** Every asset with its settled balance, and the settled BTC. */
+export async function walletSnapshot(wallet: RgbLibRn) {
+  const ids = await assetIds(wallet);
+  const balances: Record<string, number> = {};
+  for (const id of ids) balances[id] = await settledBalance(wallet, id);
+  const btc = await wallet.getBtcBalance();
+  return { ids, balances, btc: btc.vanilla.settled + btc.colored.settled };
+}
+
+/** Sorted ids of the assets in the wallet; a local read. */
+export async function assetIds(wallet: RgbLibRn): Promise<string[]> {
+  const assets = await wallet.listAssets();
+  return [...assets.nia, ...assets.ifa, ...assets.cfa, ...assets.uda, ...assets.bfa]
+    .map((a) => a.assetId)
+    .sort();
+}
+
+/** `fn` must reject with the engine error `code`, which is returned as evidence. */
+export async function expectCode(code: string, what: string, fn: () => Promise<unknown>): Promise<string> {
+  try {
+    await fn();
+  } catch (error) {
+    assertEq(String((error as { code?: unknown }).code), code, `code of: ${what}`);
+    return code;
+  }
+  assert(false, `${what} should have been rejected with ${code}`);
+  return '';
 }
 
 /** `fn` must reject; returns the error message for evidence. */

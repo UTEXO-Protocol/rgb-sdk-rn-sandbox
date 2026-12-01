@@ -24,7 +24,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { DEMO_WALLET_NETWORKS } from '@/utils/env';
 import { AppColors as C } from '@/constants/theme';
 import { type DemoWalletService, parseWalletConnectUri } from '@/utils/wallet';
-import { WalletOverview, WalletButton as Button } from '@/components/wallet-overview';
+import { WalletButton as Button } from '@/components/wallet-button';
+import { WalletOverview } from '@/components/wallet-overview';
 
 export function WalletScreen({ wallet }: { wallet: DemoWalletService }) {
   const state = useSyncExternalStore(
@@ -105,7 +106,7 @@ export function WalletScreen({ wallet }: { wallet: DemoWalletService }) {
     const network = state.network;
     Alert.alert(
       `Delete RGB Lib wallet · ${networkLabel}?`,
-      'This permanently removes its saved keys and local RGB data from this device. Funds may become inaccessible without a complete backup. Open wallet will create a new wallet.',
+      'This permanently removes its saved keys, local RGB data and password backups from this device. Funds may become inaccessible without a complete backup. Open wallet will create a new wallet.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Delete wallet', style: 'destructive', onPress: () => {
