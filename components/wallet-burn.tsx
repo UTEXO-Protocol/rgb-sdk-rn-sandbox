@@ -17,7 +17,7 @@ export function WalletBurn({ state, wallet, initialAssetId = '' }: { state: Demo
   const pending = state.burns.some((record) => record.state === 'pending');
   const unavailable = !state.ready || !state.burnAvailable || busy || pending;
   const form = { assetId, amount, payoutChainId: payoutChainIdFromInput(payoutChainId), payoutAddress };
-  const destinationRoutes = wallet.profile.burnDestinationRoutes?.(state.network);
+  const destinationRoutes = wallet.profile.burnDestinationRoutes(state.network);
   let validation = '';
   try { prepareLocalBurn(form, asset, state.network, destinationRoutes); }
   catch (error) { validation = error instanceof Error ? error.message : 'Check the burn details.'; }
@@ -27,7 +27,7 @@ export function WalletBurn({ state, wallet, initialAssetId = '' }: { state: Demo
   return <View style={styles.group}>
     <Text style={styles.heading}>Burn for an EVM or Tron payout</Text>
     <Text style={styles.text}>Burn BFA tokens here, then use the saved proof on the bridge website to request your payout.</Text>
-    {!state.burnAvailable && <Text style={styles.warning}>Burn requires native burn and proof export support and payout routes for this network. RLN also requires Ethereum RPC configuration.</Text>}
+    {!state.burnAvailable && <Text style={styles.warning}>Burn requires native burn and proof export support and payout routes for this network.</Text>}
     {!assets.length && <Text style={styles.text}>No BFA assets in this wallet. Receive a bridge asset first.</Text>}
     {pending && <Text accessibilityRole="alert" style={styles.warning}>
       A burn is still processing or its outcome needs review. Check Activity and refresh the wallet before starting another burn.

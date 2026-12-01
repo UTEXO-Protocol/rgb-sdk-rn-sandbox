@@ -3,21 +3,14 @@ import { Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-nativ
 import { AppColors as C } from '@/constants/theme';
 import { type DemoWalletService, type DemoWalletState } from '@/utils/wallet';
 import type { InvoiceKind } from '@/utils/wallet/types';
-import { mockFaucetEnabled } from '@/utils/mock-faucet';
+import { WalletBackup } from './wallet-backup';
 import { WalletBurn } from './wallet-burn';
+import { WalletButton } from './wallet-button';
 import { burnPayout, LOCAL_BURN_ORIGIN, payoutChainLabel } from '@/utils/wallet/burn';
 import { canCancelInvoice, MIN_INVOICE_DURATION_MINUTES } from '@/utils/wallet/invoice';
 
-type Tab = 'Assets' | 'Receive' | 'Burn' | 'Activity' | 'Tools';
-
-export function WalletButton({ title, onPress, disabled = false, destructive = false }: {
-  title: string; onPress: () => void; disabled?: boolean; destructive?: boolean;
-}) {
-  return <Pressable accessibilityRole="button" accessibilityState={{ disabled }}
-    disabled={disabled} onPress={onPress} style={[styles.button, destructive && styles.destructiveButton, disabled && styles.disabled]}>
-    <Text style={[styles.buttonText, destructive && styles.error]}>{title}</Text>
-  </Pressable>;
-}
+const TABS = ['Assets', 'Receive', 'Burn', 'Activity', 'Backup', 'Tools'] as const;
+type Tab = (typeof TABS)[number];
 
 function BalanceRows({ balance, unit }: {
   balance: { spendable: number; settled: number; future: number }; unit: string;
@@ -42,7 +35,6 @@ export function WalletOverview({ state, wallet }: { state: DemoWalletState; wall
   const [now, setNow] = useState(Date.now());
   const disabled = state.busy || !!state.prompt || !!state.activeRequest;
   const invoice = state.invoice;
-  const faucetEnabled = state.protocol === 'RGB_LN' && mockFaucetEnabled(state.network);
   const selectedBfa = state.assets.find((asset) => asset.assetId === assetId)?.schema === 'BFA';
   const expired = !!invoice?.expirationTimestamp && invoice.expirationTimestamp * 1000 <= now;
 
@@ -66,7 +58,7 @@ export function WalletOverview({ state, wallet }: { state: DemoWalletState; wall
 
   return <View style={styles.card}>
     <View style={styles.tabs}>
-      {(['Assets', 'Receive', 'Burn', 'Activity', 'Tools'] as const).map((value) =>
+      {TABS.map((value) =>
         <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: tab === value }}
           style={[styles.tab, tab === value && styles.selectedTab]} onPress={() => { setTab(value); setFeedback(''); }}>
           <Text style={[styles.text, tab === value && styles.selectedText]}>{value}</Text>
@@ -115,18 +107,16 @@ export function WalletOverview({ state, wallet }: { state: DemoWalletState; wall
             <Text style={styles.text}>{assetId === asset.assetId ? '●' : '○'} {asset.name}</Text>
           </Pressable>)}
       </View>
-      {state.protocol === 'RGB_L1' && <>
-        <Text style={styles.label}>Invoice type</Text>
-        <View style={styles.group}>
-          {([['blind', 'Blind', 'Receive on a blinded UTXO of this wallet. Needs a free receive UTXO (Tools).'],
-            ['witness', 'Witness', 'Receive on a new output of the sender\'s transaction. No receive UTXO needed; the sender pays its sats.']] as const).map(([value, label, hint]) =>
-            <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: invoiceKind === value, disabled }}
-              disabled={disabled} onPress={() => setInvoiceKind(value)} style={[styles.choice, invoiceKind === value && styles.selectedTab]}>
-              <Text style={styles.text}>{invoiceKind === value ? '●' : '○'} {label}</Text>
-              <Text style={styles.hint}>{hint}</Text>
-            </Pressable>)}
-        </View>
-      </>}
+      <Text style={styles.label}>Invoice type</Text>
+      <View style={styles.group}>
+        {([['blind', 'Blind', 'Receive on a blinded UTXO of this wallet. Needs a free receive UTXO (Tools).'],
+          ['witness', 'Witness', 'Receive on a new output of the sender\'s transaction. No receive UTXO needed; the sender pays its sats.']] as const).map(([value, label, hint]) =>
+          <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: invoiceKind === value, disabled }}
+            disabled={disabled} onPress={() => setInvoiceKind(value)} style={[styles.choice, invoiceKind === value && styles.selectedTab]}>
+            <Text style={styles.text}>{invoiceKind === value ? '●' : '○'} {label}</Text>
+            <Text style={styles.hint}>{hint}</Text>
+          </Pressable>)}
+      </View>
       <Text style={styles.label}>Amount in base units (optional)</Text>
       <TextInput accessibilityLabel="Receive amount in base units" value={amount} onChangeText={setAmount}
         placeholder="Any amount" placeholderTextColor={C.textTertiary} keyboardType="number-pad"
@@ -138,13 +128,13 @@ export function WalletOverview({ state, wallet }: { state: DemoWalletState; wall
       <TextInput accessibilityLabel="Invoice expiry in minutes" value={durationMinutes} onChangeText={setDurationMinutes}
         keyboardType="number-pad" editable={!disabled} style={styles.input} />
       <Text style={styles.hint}>Minimum {MIN_INVOICE_DURATION_MINUTES} minutes (3 hours) to allow time for minting.</Text>
-      <Text style={styles.hint}>{invoiceKind === 'witness' && state.protocol === 'RGB_L1'
+      <Text style={styles.hint}>{invoiceKind === 'witness'
         ? '3 confirmations required.'
         : '3 confirmations required. Prepare receive UTXOs in Tools if needed.'}</Text>
-      <WalletButton title={invoiceKind === 'witness' && state.protocol === 'RGB_L1' ? 'Generate witness invoice' : 'Generate invoice'} disabled={disabled}
+      <WalletButton title={invoiceKind === 'witness' ? 'Generate witness invoice' : 'Generate invoice'} disabled={disabled}
         onPress={() => {
           setFeedback('');
-          void wallet.generateInvoice({ amount, assetId, durationMinutes, kind: state.protocol === 'RGB_L1' ? invoiceKind : 'blind' });
+          void wallet.generateInvoice({ amount, assetId, durationMinutes, kind: invoiceKind });
         }} />
       {invoice && <View style={styles.item}>
         <Text style={styles.heading}>{expired ? 'Last invoice · expired' : invoice.kind === 'witness' ? 'Last witness invoice' : 'Last receive invoice'}</Text>
@@ -194,7 +184,7 @@ export function WalletOverview({ state, wallet }: { state: DemoWalletState; wall
         {!!transfer.createdAt && <Text style={styles.hint}>{new Date(transfer.createdAt * 1000).toLocaleString()}</Text>}
         <Text selectable style={styles.mono}>{transfer.txid || transfer.recipientId || `Transfer ${transfer.idx}`}</Text>
         {transfer.txid && <WalletButton title="Copy transaction ID" onPress={() => { void copy(transfer.txid!, 'Transaction ID'); }} />}
-        {state.protocol === 'RGB_L1' && canCancelInvoice(transfer) &&
+        {canCancelInvoice(transfer) &&
           <WalletButton title="Cancel invoice" destructive disabled={disabled}
             onPress={() => { void wallet.cancelInvoice(transfer.idx); }} />}
       </View>)}
@@ -219,21 +209,17 @@ export function WalletOverview({ state, wallet }: { state: DemoWalletState; wall
       })}
     </>}
 
+    {tab === 'Backup' && <WalletBackup state={state} wallet={wallet} disabled={disabled} />}
+
     {tab === 'Tools' && <>
       <Text style={styles.heading}>RGB UTXO setup</Text>
       <Text style={styles.text}>Fund your BTC address, then create receive UTXOs. Creating them uses a Bitcoin transaction at 2 sat/vB.</Text>
       <Text selectable style={styles.mono}>{state.address}</Text>
       <WalletButton title="Copy BTC address" onPress={() => { void copy(state.address, 'BTC address'); }} />
-      {faucetEnabled && <>
-        <Text style={styles.hint}>Regtest mock faucet · test tokens, no EVM backing.</Text>
-        <WalletButton title="Get test BTC" disabled={disabled} onPress={() => { void wallet.mockFundOrMine('fund'); }} />
-      </>}
       <WalletButton title="Prepare receive UTXOs" disabled={disabled} onPress={() => { void wallet.prepareReceive(); }} />
       <Text style={styles.hint}>Prepare tops up to 4 outputs with allocation slots. If a burn reports InsufficientAllocationSlots, create additional outputs; existing ones may hold assets, be reserved, or have too little BTC for fees.</Text>
       <WalletButton title="Create 4 additional UTXOs" disabled={disabled}
         onPress={() => { void wallet.prepareReceive('additional'); }} />
-      {faucetEnabled && <WalletButton title="Mine 3 regtest blocks" disabled={disabled}
-        onPress={() => { void wallet.mockFundOrMine('mine'); }} />}
       <Text style={styles.text}>{state.burnAvailable ? 'Burn BFA tokens in the Burn tab or through a connected website. Saved burn proofs can be shared with the bridge through WalletConnect.' : 'BFA burn is unavailable with this native build or network configuration.'}</Text>
     </>}
     {!!feedback && <Text accessibilityLiveRegion="polite" style={styles.text}>{feedback}</Text>}
@@ -242,8 +228,8 @@ export function WalletOverview({ state, wallet }: { state: DemoWalletState; wall
 
 const styles = StyleSheet.create({
   card: { padding: 16, gap: 14, borderWidth: 1, borderColor: C.border, borderRadius: 12, backgroundColor: C.bgCard },
-  tabs: { flexDirection: 'row', gap: 3 },
-  tab: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 8 },
+  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 3 },
+  tab: { flexGrow: 1, alignItems: 'center', paddingVertical: 10, paddingHorizontal: 3, borderRadius: 8 },
   selectedTab: { backgroundColor: C.primaryBg, borderColor: C.primary },
   selectedText: { color: C.primary, fontWeight: '700' },
   row: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 6 },
@@ -259,9 +245,6 @@ const styles = StyleSheet.create({
   item: { gap: 10, borderTopWidth: 1, borderColor: C.border, paddingTop: 14 },
   choice: { padding: 12, borderWidth: 1, borderColor: C.border, borderRadius: 8 },
   input: { color: C.textPrimary, backgroundColor: C.bgInput, padding: 12, borderRadius: 8, borderWidth: 1, borderColor: C.border, minHeight: 46 },
-  button: { backgroundColor: C.primaryBg, borderColor: C.primary, borderWidth: 1, padding: 13, borderRadius: 8, alignItems: 'center' },
-  buttonText: { color: C.textPrimary, fontWeight: '600', fontSize: 14 },
-  destructiveButton: { backgroundColor: 'transparent', borderColor: C.error },
   disabled: { opacity: 0.4 },
   error: { color: C.error, lineHeight: 21 },
   success: { color: C.success },

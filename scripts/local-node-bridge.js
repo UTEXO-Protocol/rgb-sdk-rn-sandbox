@@ -6,9 +6,9 @@
  * into docker-compose bitcoin-cli commands against the local regtest stack.
  *
  * Usage:
- *   1. Start regtest services:  ./regtest.sh start
- *   2. Start this bridge:       node local-node-bridge.js
- *   3. Set in demo .env:        BITCOIN_NODE_ENDPOINT=http://127.0.0.1:5000/execute
+ *   scripts/start-regtest.sh starts it. By hand, with the regtest stack up:
+ *   BRIDGE_PORT=5050 RGBLN_REPO=/path/to/rgb-lightning-node node scripts/local-node-bridge.js
+ *   The e2e scenarios take its URL from BRIDGE_URL in e2e-fixtures.json.
  *
  * Supported commands (sent as JSON body { "args": "<cmd> [args...]" }):
  *   mine <numBlocks>
@@ -87,7 +87,6 @@ const server = http.createServer((req, res) => {
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`local-node-bridge listening on http://127.0.0.1:${PORT}/execute`);
-  console.log('Set BITCOIN_NODE_ENDPOINT=http://127.0.0.1:5000/execute in the demo .env');
 });
 
 server.on('error', err => {

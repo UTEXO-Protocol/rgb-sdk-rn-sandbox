@@ -1,10 +1,7 @@
 /**
- * RGB_L1 (rgb-lib) half of the e2e harness.
- *
- * The rgb-lib scenarios (L1–L4) run two fresh wallets against the same regtest
- * stack as the RLN scenarios: `sender` issues and sends, `receiver` receives.
- * They share no state with the RLN wallet, so they can run alone
- * (`--only L1,L2,L3,L4`) without booting a Lightning node.
+ * Wallets for the e2e scenarios (L1–L9). They run two fresh RGB_L1 wallets on
+ * the regtest stack: `sender` issues and sends, `receiver` receives. Each is
+ * the @utexo/rgb-sdk facade over the @utexo/rgb-sdk-rn engine.
  */
 import {
   CallbackRgbLibRnKeyProvider,
@@ -16,7 +13,7 @@ import { UTEXOWallet } from '@utexo/rgb-sdk';
 import * as FileSystem from 'expo-file-system/legacy';
 import { documentDirectory } from 'expo-file-system/legacy';
 
-import { assert, hostUrl, waitFor, type E2EFixtures } from './harness';
+import { assert, assertEq, hostUrl, waitFor, type E2EFixtures } from './harness';
 
 export type RgbLibRn = UTEXOWallet<RgbLibEngine>;
 
@@ -46,13 +43,13 @@ let bridgeEndpoint: string | null = null;
  * Taken from the fixtures rather than the bundle, so the bridge can move off
  * :5000, which macOS AirPlay Receiver occupies.
  */
-export function useBridge(fx: E2EFixtures) {
+export function setBridge(fx: E2EFixtures) {
   if (!fx.BRIDGE_URL) throw new Error('e2e fixtures: BRIDGE_URL is missing');
   bridgeEndpoint = `${hostUrl(fx.BRIDGE_URL).replace(/\/$/, '')}/execute`;
 }
 
 async function bridgeCommand(args: string): Promise<string> {
-  if (!bridgeEndpoint) throw new Error('bridge not configured — call useBridge(fx)');
+  if (!bridgeEndpoint) throw new Error('bridge not configured — call setBridge(fx)');
   const response = await fetch(bridgeEndpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -79,7 +76,7 @@ export const mine = (blocks: number) => bridgeCommand(`mine ${blocks}`);
 
 /** A bitcoin-cli command whose result is JSON (bridgeCommand flattens it to a string). */
 export async function bitcoinCliJson<T>(args: string): Promise<T> {
-  if (!bridgeEndpoint) throw new Error('bridge not configured — call useBridge(fx)');
+  if (!bridgeEndpoint) throw new Error('bridge not configured — call setBridge(fx)');
   const response = await fetch(bridgeEndpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -95,12 +92,11 @@ export const sendToAddress = (address: string, btc: number) => bridgeCommand(`se
 export const FEE_RATE = 2;
 
 /**
- * The fixtures describe the RLN unlock body: the indexer is a bare
- * `host:port`. rgb-lib needs the scheme to choose Electrum over Esplora.
+ * The fixtures give the indexer as a bare `host:port`. rgb-lib needs the scheme to choose Electrum over Esplora.
  */
 export function rgbLibUnlockParams(fx: E2EFixtures): RgbLibRnUnlockParams {
   for (const key of ['INDEXER_URL', 'PROXY_ENDPOINT'] as const) {
-    if (!fx[key]) throw new Error(`e2e fixtures: ${key} is missing — re-run scripts/start-lsp-regtest.sh`);
+    if (!fx[key]) throw new Error(`e2e fixtures: ${key} is missing — re-run scripts/start-regtest.sh`);
   }
   const indexer = /^[a-z]+:\/\//.test(fx.INDEXER_URL) ? fx.INDEXER_URL : `tcp://${fx.INDEXER_URL}`;
   return { indexerUrl: hostUrl(indexer), proxyEndpoint: hostUrl(fx.PROXY_ENDPOINT) };
@@ -116,23 +112,36 @@ export async function freshDir(label: string): Promise<string> {
 /**
  * Open an RGB_L1 wallet and connect it. A fresh mnemonic and directory unless
  * given: a restore passes the restored `storageDirPath` and the original
- * mnemonic.
+ * mnemonic. `vssUrl` turns VSS on (regtest has it off by default);
+ * `connect: false` stops after `init()`, where `restoreFromVss()` is allowed.
  */
 export async function bootRgbLibWallet(
   unlockParams: RgbLibRnUnlockParams,
-  opts: { label: string; mnemonic?: string; storageDirPath?: string }
+  opts: {
+    label: string;
+    mnemonic?: string;
+    storageDirPath?: string;
+    vssUrl?: string;
+    connect?: boolean;
+    witnessVersion?: 'taproot' | 'segwit-v0';
+  }
 ): Promise<RgbLibBoot> {
   const mnemonic = opts.mnemonic ?? (await generateKeys('regtest')).mnemonic;
   const storageDirPath = opts.storageDirPath ?? (await freshDir(opts.label));
   const wallet = new UTEXOWallet({
     engine: new RgbLibEngine(
-      { network: 'regtest', storageDirPath, witnessVersion: 'taproot' },
+      {
+        network: 'regtest',
+        storageDirPath,
+        witnessVersion: opts.witnessVersion ?? 'taproot',
+        ...(opts.vssUrl ? { vssUrl: opts.vssUrl } : {}),
+      },
       new CallbackRgbLibRnKeyProvider(async () => mnemonic),
     ),
   });
   try {
     await wallet.init();
-    await wallet.unlock(unlockParams);
+    if (opts.connect !== false) await wallet.unlock(unlockParams);
   } catch (error) {
     await wallet.dispose().catch(() => undefined);
     throw error;
@@ -192,6 +201,69 @@ export async function settledBalance(wallet: RgbLibRn, assetId: string): Promise
     if (error instanceof Error && error.message.includes('AssetNotFound')) return 0;
     throw error;
   }
+}
+
+/**
+ * `wallet` must list exactly one transfer with this txid or recipient, Settled,
+ * with `amount` as its own amount. For an outgoing transfer that is what was
+ * sent or burned, never the change.
+ */
+export async function expectTransfer(
+  wallet: RgbLibRn,
+  assetId: string,
+  by: { txid: string } | { recipientId: string },
+  kind: string,
+  amount: number
+) {
+  const found = (await wallet.listTransfers(assetId)).filter((t) =>
+    'txid' in by ? t.txid === by.txid : t.recipientId === by.recipientId);
+  assertEq(found.length, 1, `${kind} transfers for ${JSON.stringify(by)}`);
+  const [transfer] = found;
+  assertEq(transfer.kind, kind, 'transfer kind');
+  assertEq(transfer.status, 'Settled', `${kind} status`);
+  assertEq(transfer.amount, amount, `${kind} amount`);
+  assertEq(transfer.amountBaseUnits, String(amount), `${kind} amountBaseUnits`);
+  return { kind, status: transfer.status, amount: transfer.amount };
+}
+
+/** An inflation has one transfer per amount, each with its own amount. */
+export async function expectInflation(wallet: RgbLibRn, assetId: string, txid: string, amounts: number[]) {
+  const rows = (await wallet.listTransfers(assetId)).filter((t) => t.txid === txid);
+  for (const row of rows) {
+    assertEq(row.kind, 'Inflation', 'inflation transfer kind');
+    assertEq(row.amountBaseUnits, String(row.amount), 'inflation amountBaseUnits');
+  }
+  const sorted = (values: unknown[]) => JSON.stringify(values.map(Number).sort((a, b) => a - b));
+  assertEq(sorted(rows.map((t) => t.amount)), sorted(amounts), 'inflation amounts');
+}
+
+/** Every asset with its settled balance, and the settled BTC. */
+export async function walletSnapshot(wallet: RgbLibRn) {
+  const ids = await assetIds(wallet);
+  const balances: Record<string, number> = {};
+  for (const id of ids) balances[id] = await settledBalance(wallet, id);
+  const btc = await wallet.getBtcBalance();
+  return { ids, balances, btc: btc.vanilla.settled + btc.colored.settled };
+}
+
+/** Sorted ids of the assets in the wallet; a local read. */
+export async function assetIds(wallet: RgbLibRn): Promise<string[]> {
+  const assets = await wallet.listAssets();
+  return [...assets.nia, ...assets.ifa, ...assets.cfa, ...assets.uda, ...assets.bfa]
+    .map((a) => a.assetId)
+    .sort();
+}
+
+/** `fn` must reject with the engine error `code`, which is returned as evidence. */
+export async function expectCode(code: string, what: string, fn: () => Promise<unknown>): Promise<string> {
+  try {
+    await fn();
+  } catch (error) {
+    assertEq(String((error as { code?: unknown }).code), code, `code of: ${what}`);
+    return code;
+  }
+  assert(false, `${what} should have been rejected with ${code}`);
+  return '';
 }
 
 /** `fn` must reject; returns the error message for evidence. */

@@ -8,7 +8,7 @@
     "prebuild": "expo prebuild",
     "prebuild:android": "expo prebuild --platform android",
     "prebuild:ios": "expo prebuild --platform ios",
-    "android": "adb wait-for-device && adb reverse tcp:8081 tcp:8081 && adb reverse tcp:8082 tcp:8082 && adb reverse tcp:3000 tcp:3000 && adb reverse tcp:3005 tcp:3005 && adb reverse tcp:5000 tcp:5000 && expo run:android",
+    "android": "adb wait-for-device && adb reverse tcp:8081 tcp:8081 && adb reverse tcp:8082 tcp:8082 && expo run:android",
     "android:release": "expo run:android --variant release && adb reverse tcp:8081 tcp:8081 && adb reverse tcp:8082 tcp:8082",
     "android:relaunch": "adb shell am force-stop com.anonymous.myapp && adb shell monkey -p com.anonymous.myapp -c android.intent.category.LAUNCHER 1",
     "ios": "expo run:ios",
@@ -34,10 +34,9 @@
     "@react-navigation/elements": "^2.6.3",
     "@react-navigation/native": "^7.1.8",
     "@reown/walletkit": "1.6.0",
-    "@utexo/rgb-sdk": "1.0.0-beta.12",
-    "@utexo/rgb-sdk-core": "1.0.0-beta.11",
-    "@utexo/rgb-sdk-rn": "1.0.0-beta.43",
-    "@utexo/rgb-sdk-rn-rln": "npm:@utexo/rgb-sdk-rn@1.0.0-beta.40",
+    "@utexo/rgb-sdk": "1.0.0-beta.14",
+    "@utexo/rgb-sdk-core": "1.0.0-beta.12",
+    "@utexo/rgb-sdk-rn": "1.0.0-beta.44",
     "@utexo/webrgb": "0.2.0",
     "@utexo/webrgb-walletconnect": "0.2.0",
     "@walletconnect/core": "2.25.0",
@@ -83,10 +82,5 @@
     "jest-expo": "~54.0.16",
     "typescript": "~5.9.2"
   },
-  "private": true,
-  "overrides": {
-    "@utexo/rgb-sdk-rn-rln": {
-      "@utexo/webrgb": "$@utexo/webrgb"
-    }
-  }
+  "private": true
 }

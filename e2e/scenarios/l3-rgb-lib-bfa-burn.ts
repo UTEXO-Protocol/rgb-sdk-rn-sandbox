@@ -9,7 +9,7 @@
  *   payout address → burn destination (route eip155:31337) → 32-byte hash →
  *   BurnOperations journal → wallet.burn → consignment the bridge would read.
  *
- * It also checks that NIA, which has no burn right, is refused.
+ * The history must show the burned amount, not the change. It also checks that NIA, which has no burn right, is refused.
  */
 import {
   BurnOperations,
@@ -22,6 +22,7 @@ import { assert, assertEq } from '../harness';
 import {
   FEE_RATE,
   expectRejects,
+  expectTransfer,
   settle,
   settledBalance,
   type RgbLibScenarioContext,
@@ -102,13 +103,8 @@ export async function scenarioL3(ctx: RgbLibScenarioContext): Promise<void> {
     )
   );
 
-  await step('burn transfer is listed', async () => {
-    const burn = (await sender.listTransfers(ifa.assetId)).find((t) => t.txid === txid);
-    assert(burn, 'listTransfers must include the burn');
-    assertEq(burn.kind, 'Burn', 'burn transfer kind');
-    assertEq(burn.status, 'Settled', 'burn transfer status');
-    return { kind: burn.kind, status: burn.status };
-  }, (b) => b);
+  await step('burn transfer is listed with the burned amount', () =>
+    expectTransfer(sender, ifa.assetId, { txid }, 'Burn', BURN_AMOUNT), (b) => b);
 
   // What the bridge consumes to release funds on the payout chain.
   await step('getConsignment', async () => {
@@ -129,6 +125,8 @@ export async function scenarioL3(ctx: RgbLibScenarioContext): Promise<void> {
     await settle('second burn to settle', [sender], async () =>
       (await settledBalance(sender, ifa.assetId)) === ISSUED - BURN_AMOUNT - 1
     );
-    return { txid: next.result?.txid };
+    const nextTxid = next.result?.txid ?? '';
+    await expectTransfer(sender, ifa.assetId, { txid: nextTxid }, 'Burn', 1);
+    return { txid: nextTxid };
   }, (r) => r);
 }

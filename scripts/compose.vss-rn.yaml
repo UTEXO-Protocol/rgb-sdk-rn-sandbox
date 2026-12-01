@@ -6,7 +6,7 @@
 # "address already in use". This overlay republishes it on $VSS_PORT (8181 by
 # default); `!override` replaces the ports list instead of appending to it.
 #
-# Used only by scripts/start-lsp-regtest.sh — the web stack has no such clash
+# Used only by scripts/start-regtest.sh — the web stack has no such clash
 # and keeps :8081.
 services:
   vss-server:

@@ -59,23 +59,21 @@ function fixture(init, modules = {}, env = {}) {
     process: { env: { EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID: 'a'.repeat(32), ...env } },
     setTimeout, clearTimeout, Error,
     require: (name) => {
-      if (name === '@utexo/rgb-sdk-rn-rln') return { BurnOperations, normalizeBurnRecord, ...modules[name] };
       if (Object.hasOwn(modules, name)) return modules[name];
       if (name === '@utexo/rgb-sdk/webrgb') return { BurnOperations, normalizeBurnRecord, WebRgbError, WEBRGB_READ_METHODS: ['enable', 'getInfo'], WEBRGB_WALLET_METHODS: [], burnDestinationReason, normalizeBurnDestination };
-      // RGB_L1 runs on @utexo/rgb-sdk-rn + @utexo/rgb-sdk. Tests describe one mock
-      // wallet under '@utexo/rgb-sdk-rn-rln'; build the L1 engine and facade from it.
-      const sdk = modules['@utexo/rgb-sdk-rn-rln'] ?? {};
+      // Tests describe one mock wallet under 'mock-sdk'; build the engine package
+      // and the facade from it.
+      const sdk = modules['mock-sdk'] ?? {};
       if (name === '@utexo/rgb-sdk-rn') return {
-        generateKeys: sdk.createWallet,
+        generateKeys: sdk.generateKeys,
+        restoreBackupFromFile: sdk.restoreBackupFromFile,
         CallbackRgbLibRnKeyProvider: sdk.CallbackRgbLibRnKeyProvider,
         DEFAULT_EVM_MINT_LOCK_BLOCKS: Object.freeze({ min: 1200, max: 28800 }),
         RgbLibRn: class { constructor(params, keys) { this.params = params; this.keys = keys; } },
       };
       if (name === '@utexo/rgb-sdk') return {
         UTEXOWallet: function UTEXOWallet({ engine }) {
-          const wallet = new sdk.UTEXOWallet({ protocol: 'RGB_L1', params: engine.params, keys: engine.keys });
-          // The new facade's refresh() maps to the old mock's refreshTransfers().
-          wallet.refresh = (options) => wallet.refreshTransfers(options?.skipSync);
+          const wallet = new sdk.UTEXOWallet({ params: engine.params, keys: engine.keys });
           // The engine's constructor connection settings are what unlock()/reinit() use without params.
           const connection = Object.fromEntries(
             ['indexer', 'indexerUrl', 'proxyEndpoint', 'evmRpcUrls', 'evmMintLockBlocks', 'proxyAuthKeys']
@@ -113,8 +111,8 @@ function fixture(init, modules = {}, env = {}) {
     const require = name => {
       if (Object.hasOwn(modules, name)) return context.require(name);
       if (name.startsWith('.')) {
-        // Keep env and faucet isolated from real local configuration/services.
-        if (name === '../env' || name === '../mock-faucet') return context.require(name);
+        // Keep env isolated from real local configuration.
+        if (name === '../env') return context.require(name);
         return loadFile(path.resolve(path.dirname(filename), name + '.ts'));
       }
       return context.require(name);
@@ -122,7 +120,7 @@ function fixture(init, modules = {}, env = {}) {
     vm.runInContext(`(function(exports, require) { ${source}\n})`, context)(exports, require);
     return exports;
   };
-  const load = (protocol = 'RGB_LN') => loadFile(fileURLToPath(new URL('../utils/wallet/service.ts', import.meta.url)), true)[protocol === 'RGB_L1' ? 'rgbLibWallet' : 'demoWallet'];
+  const load = () => loadFile(fileURLToPath(new URL('../utils/wallet/service.ts', import.meta.url)), true).rgbLibWallet;
   const loadBurn = () => loadFile(fileURLToPath(new URL('../utils/wallet/burn.ts', import.meta.url)));
   const loadRgbConfig = () => loadFile(fileURLToPath(new URL('../utils/wallet/rgb-lib-node.ts', import.meta.url))).buildRgbLibConfig;
   return { stats, load, client, loadBurn, loadRgbConfig };
@@ -158,25 +156,26 @@ test('a failed WalletKit initialization retries with the same Core', async () =>
   assert.equal(stats.listeners, 2);
 });
 
+const networkKey = 'utexo-demo-wallet-network-v1-RGB_L1';
+const credentialsKey = (network) => `utexo-demo-wallet-v1-RGB_L1-${network}-default-taproot`;
+const walletDirectory = (network) => `/mock-wallet/wallet-connect-v1/RGB_L1/${network}/default/taproot`;
+
 function nativeWalletFixture(initError, options = {}) {
   const calls = [];
-  const native = { refreshes: 0, invoices: [], failedTransfers: [], createdUtxos: [], requests: [], responses: [], nodes: [], keys: [], storageReads: [], lifecycle: [], burns: [], mnemonics: [], deletedDirectories: [], deletedKeys: [] };
-  const storage = new Map(options.savedNetwork ? [['utexo-demo-wallet-network-v1', options.savedNetwork]] : []);
+  const native = { fileRestores: [], exports: [], refreshes: 0, invoices: [], failedTransfers: [], createdUtxos: [], requests: [], responses: [], nodes: [], keys: [], storageReads: [], lifecycle: [], burns: [], mnemonics: [], deletedDirectories: [], deletedKeys: [] };
+  const storage = new Map(options.savedNetwork ? [[networkKey, options.savedNetwork]] : []);
   const savedKeys = options.savedKeys ?? new Map(options.newRgbKeys ? [] : ['utexo', 'regtest'].map(network =>
     [`utexo-demo-wallet-v1-RGB_L1-${network}-default-taproot`, 'saved-rgb-mnemonic']));
   let generatedKeys = 0;
+  const files = new Set(options.files);
   const btc = {
     vanilla: { spendable: 92000, settled: 92000, future: 92000 },
     colored: { spendable: 4000, settled: 4000, future: 4000 },
   };
-  const configs = Object.fromEntries(['utexo', 'regtest'].map(network => [network,
-    { network, unlockParams: { indexerUrl: `mock-${network}-indexer`, ...(options.burnAvailable ? { ethRpcUrl: 'mock-rpc' } : {}) } }]));
   const modules = {
     '../env': {
-      buildDemoWalletConfig: (network = 'utexo') => configs[network],
       isDemoWalletNetwork: (value) => ['utexo', 'regtest'].includes(value),
     },
-    '../mock-faucet': { mockFaucetEnabled: () => false },
     './provider': {
       createDemoRgbProvider: (_wallet, providerOptions) => Object.fromEntries(
         ['getAssetBalance', 'burnAsset'].map(method => [method, (...args) => providerOptions.run(method, args, async () => {
@@ -193,8 +192,7 @@ function nativeWalletFixture(initError, options = {}) {
     'expo-secure-store': {
       getItemAsync: async (key) => {
         native.keys.push(key);
-        if (key.includes('RGB_L1')) return savedKeys.get(key) ?? null;
-        return JSON.stringify({ mnemonic: 'saved-test-mnemonic', password: 'saved-test-password' });
+        return savedKeys.get(key) ?? null;
       },
       setItemAsync: async (key, value) => {
         await options.writeKey?.(key);
@@ -211,56 +209,60 @@ function nativeWalletFixture(initError, options = {}) {
     'expo-file-system/legacy': {
       documentDirectory: 'file:///mock-wallet/',
       makeDirectoryAsync: async () => {},
+      getInfoAsync: async () => {
+        if (options.listBackupsError) throw new Error('Storage is unavailable');
+        return { exists: files.size > 0 };
+      },
+      readDirectoryAsync: async (directory) => [...files]
+        .filter((file) => file.startsWith(`${directory}/`)).map((file) => file.slice(directory.length + 1)),
+      moveAsync: async ({ from, to }) => { assert.ok(files.delete(from)); files.add(to); },
       deleteAsync: async (directory, config) => {
         assert.equal(config.idempotent, true);
-        await options.deleteFiles?.();
+        await options.deleteFiles?.(directory);
+        if (directory.endsWith('/partial')) { files.delete(directory); return; }
         calls.push('deleteFiles');
         native.deletedDirectories.push(directory);
+        for (const file of files) if (file.startsWith(`${directory}/`)) files.delete(file);
       },
     },
     '@react-native-async-storage/async-storage': {
       getItem: async (key) => {
         native.storageReads.push(key);
-        if (key === 'utexo-demo-wallet-network-v1') await options.preference?.();
+        if (key === networkKey) await options.preference?.();
         return storage.get(key) ?? null;
       },
       setItem: async (key, value) => {
         if (options.saveError?.()) throw new Error('Storage is unavailable');
         storage.set(key, value);
       },
+      removeItem: async (key) => { storage.delete(key); },
     },
-    '@utexo/rgb-sdk-rn-rln': {
-      createWallet: async () => {
+    'mock-sdk': {
+      restoreBackupFromFile: async (params) => {
+        calls.push('restoreFile');
+        native.fileRestores.push({ ...params });
+        await options.restoreFile?.(params);
+      },
+      generateKeys: async () => {
         if (options.newRgbKeys || options.regenerateRgbKeys) return { mnemonic: ++generatedKeys === 1 ? 'new-rgb-mnemonic' : `new-rgb-mnemonic-${generatedKeys}` };
         throw new Error('Must reuse saved keys');
       },
       CallbackRgbLibRnKeyProvider: class { constructor(read) { this.getMnemonic = read; } },
-      PasswordRLNSigner: class {
-        constructor(password, mnemonic) {
-          assert.equal(password, 'saved-test-password');
-          assert.equal(mnemonic, 'saved-test-mnemonic');
-        }
-      },
       UTEXOWallet: class {
-        constructor(input) {
-          this.protocol = input.protocol ?? 'RGB_LN';
-          const params = input.params ?? input;
-          this.network = params.network; this.keys = input.keys;
+        constructor({ params, keys }) {
+          this.network = params.network; this.keys = keys;
           native.nodes.push(params);
         }
         async init() {
           calls.push('init');
-          if (this.protocol === 'RGB_L1') {
-            const mnemonic = await this.keys.getMnemonic();
-            assert.equal(mnemonic, savedKeys.get(`utexo-demo-wallet-v1-RGB_L1-${this.network}-default-taproot`));
-            native.mnemonics.push(mnemonic);
-            await options.rgbInit?.();
-          }
+          const mnemonic = await this.keys.getMnemonic();
+          assert.equal(mnemonic, savedKeys.get(credentialsKey(this.network)));
+          native.mnemonics.push(mnemonic);
+          await options.rgbInit?.(this.network);
           if (initError) throw new Error(initError);
         }
         async unlock(params) {
-          if (this.protocol === 'RGB_LN') assert.equal(params, configs[this.network].unlockParams);
-          else assert.equal(params.indexerUrl, `tcp://${this.network}.test:50001`);
+          assert.equal(params.indexerUrl, `tcp://${this.network}.test:50001`);
           calls.push('unlock'); native.lifecycle.push(`unlock:${this.network}`);
           await options.unlock?.(this.network);
         }
@@ -269,18 +271,16 @@ function nativeWalletFixture(initError, options = {}) {
           calls.push('shutdown'); native.lifecycle.push(`shutdown:${this.network}`);
         }
         async reinit(params) {
-          if (this.protocol === 'RGB_LN') assert.equal(params, configs[this.network].unlockParams);
-          else assert.equal(params.indexerUrl, `tcp://${this.network}.test:50001`);
+          assert.equal(params.indexerUrl, `tcp://${this.network}.test:50001`);
           calls.push('reinit'); native.lifecycle.push(`reinit:${this.network}`);
           await options.unlock?.(this.network);
         }
         async getAddress() { return this.network === 'utexo' ? 'saved-btc-address' : 'saved-regtest-address'; }
-        async getNodeInfo() { assert.equal(this.protocol, 'RGB_LN'); return { pubkey: 'saved-node-pubkey' }; }
-        async getWalletIdentity() { return { id: 'saved-node-pubkey', network: this.network, protocol: this.protocol }; }
+        async getWalletIdentity() { return { id: 'saved-node-pubkey', network: this.network, protocol: 'RGB_L1' }; }
         async getBfaCapabilities() { await options.capabilities?.(); return { burn: !!options.burnAvailable, consignment: !!options.burnAvailable }; }
         async getAssetBalance() { return { spendable: options.available?.() ?? 5 }; }
         async burn(params) {
-          const journal = JSON.parse(storage.get(`utexo-burn-journal-v1:rgb:${this.network}:${this.protocol === 'RGB_L1' ? 'RGB-L1-' : ''}saved-node-pubkey`));
+          const journal = JSON.parse(storage.get(`utexo-burn-journal-v1:rgb:${this.network}:RGB-L1-saved-node-pubkey`));
           assert.equal(journal.at(-1).state, 'pending', 'Persist before invoking native burn');
           native.burns.push(params);
           await options.burn?.(params);
@@ -296,14 +296,14 @@ function nativeWalletFixture(initError, options = {}) {
         }
         async listTransfers(assetId) {
           if (options.transfers) return options.transfers(assetId);
-          if (this.protocol === 'RGB_L1' && assetId === undefined) return [{ idx: 1, createdAt: 100 }, { idx: 2, createdAt: 200 }, { idx: 3, createdAt: 300, kind: 'ReceiveBlind', status: 'WaitingCounterparty' }];
-          assert.ok(['rgb:test', 'rgb:nia'].includes(assetId), 'RLN requires a transfer filter');
+          if (assetId === undefined) return [{ idx: 1, createdAt: 100 }, { idx: 2, createdAt: 200 }, { idx: 3, createdAt: 300, kind: 'ReceiveBlind', status: 'WaitingCounterparty' }];
+          assert.ok(['rgb:test', 'rgb:nia'].includes(assetId));
           if (assetId === 'rgb:nia') return [];
           return [{ idx: 1, createdAt: 100 }, { idx: 2, createdAt: 200 }];
         }
-        async refreshTransfers() { native.refreshes++; return (await options.refresh?.()) ?? { transfers: {} }; }
+        async refresh() { native.refreshes++; return (await options.refresh?.()) ?? { transfers: {} }; }
         async failTransfers(params) { native.failedTransfers.push({ ...params }); return options.failTransfers?.(params) ?? false; }
-        async refreshWallet() { await this.refreshTransfers(); }
+        async refreshWallet() { await this.refresh(); }
         async blindReceive(params) {
           native.invoices.push(params);
           return { invoice: 'rgb:test-invoice', expirationTimestamp: 1234567890 };
@@ -311,6 +311,18 @@ function nativeWalletFixture(initError, options = {}) {
         async witnessReceive(params) {
           native.invoices.push({ ...params, witness: true });
           return { invoice: 'rgb:test-witness-invoice', expirationTimestamp: 1234567890 };
+        }
+        async getVssBackupInfo() { calls.push('vssInfo'); return options.vssInfo(); }
+        async backupToVss() { calls.push('vssBackup'); return options.vssBackup(); }
+        async restoreFromVss(params) {
+          assert.equal(params.overwrite, true);
+          calls.push('vssRestore');
+          await options.vssRestore?.();
+        }
+        async exportBackupToFile({ filePath, password }) {
+          native.exports.push({ filePath, password });
+          files.add(`file://${filePath}`);
+          await options.exportFile?.();
         }
         async dispose() { calls.push('dispose'); await options.dispose?.(); }
       },
@@ -329,40 +341,22 @@ function nativeWalletFixture(initError, options = {}) {
     namespaces: { rgb: { methods: ['rgb_getAssetBalance', 'rgb_burnAsset'] } },
   };
   result.client.sessions = { [session.topic]: session };
-  return { ...result, calls, native, btc, storage, savedKeys };
+  return { ...result, calls, native, btc, storage, savedKeys, files };
 }
 
-test('Open wallet unlocks the saved node after RLN reports it is already initialized', async () => {
-  for (const message of ['Node has already been initialized', 'AlreadyInitialized', 'Node already initialized']) {
-    const { load, calls } = nativeWalletFixture(message);
-    const wallet = load();
-    await Promise.all([wallet.start(), wallet.start()]);
-    await wallet.start();
-    assert.deepEqual(calls, ['init', 'unlock']);
-    assert.equal(wallet.snapshot().ready, true);
-    assert.equal(wallet.snapshot().error, '');
-    assert.equal(wallet.snapshot().network, 'utexo');
-    assert.equal(wallet.snapshot().address, 'saved-btc-address');
-  }
-});
-
-test('Open wallet also unlocks after first-time node initialization succeeds', async () => {
+test('RGB Lib opens once without an explicit connect; rgb-lib goOnline runs lazily', async () => {
   const { load, calls } = nativeWalletFixture();
   const wallet = load();
+  await Promise.all([wallet.start(), wallet.start()]);
   await wallet.start();
-  assert.deepEqual(calls, ['init', 'unlock']);
+  assert.deepEqual(calls, ['init']);
   assert.equal(wallet.snapshot().ready, true);
+  assert.equal(wallet.snapshot().error, '');
+  assert.equal(wallet.snapshot().network, 'utexo');
+  assert.equal(wallet.snapshot().address, 'saved-btc-address');
 });
 
-test('RGB Lib opens without an explicit connect; rgb-lib goOnline runs lazily', async () => {
-  const { load, calls } = nativeWalletFixture();
-  const wallet = load('RGB_L1');
-  await wallet.start();
-  assert.equal(wallet.snapshot().ready, true);
-  assert.equal(calls.filter((call) => call === 'unlock').length, 0);
-});
-
-test('Open wallet reports unrelated init failures without attempting unlock', async () => {
+test('Open wallet reports an init failure and closes the wallet', async () => {
   const { load, calls } = nativeWalletFixture('Database is unavailable');
   const wallet = load();
   await wallet.start();
@@ -380,8 +374,8 @@ test('opening loads BTC, BFA balances and newest transfers without generating in
   assert.equal(state.btcBalance, btc);
   assert.equal(state.assets[0].schema, 'BFA');
   assert.equal(state.assets[0].balance.spendable, 5);
-  assert.equal(state.transfers[0].idx, 2);
-  assert.equal(state.transfers[0].assetId, 'rgb:test');
+  assert.equal(state.transfers.map(({ idx, assetId }) => `${idx}:${assetId}`).join(' '),
+    '3: 2:rgb:test 1:rgb:test', 'Newest first, with the unknown-asset receive');
   assert.ok(state.updatedAt > 0);
   assert.equal(native.invoices.length, 0);
 });
@@ -423,34 +417,32 @@ test('failed refresh preserves the last complete balance snapshot and remains re
 });
 
 test('refresh surfaces per-batch failures while still publishing fresh balances and can retry', async () => {
-  for (const protocol of ['RGB_LN', 'RGB_L1']) {
-    let broken = true, available = 5;
-    const { load, native } = nativeWalletFixture(undefined, {
-      available: () => available,
-      refresh: () => ({ transfers: broken ? {
-        42: { failure: { name: 'RGB_LIB_Network', message: 'Mint validation RPC unavailable' } },
-        43: { updatedStatus: 'Settled' },
-      } : {} }),
-    });
-    const wallet = load(protocol);
-    await wallet.start();
-    available = 7;
-    await wallet.refresh();
-    assert.match(wallet.snapshot().error, /Batch 42: RGB_LIB_Network: Mint validation RPC unavailable/);
-    assert.match(wallet.snapshot().message, /some transfers could not refresh/);
-    assert.equal(wallet.snapshot().assets[0].balance.spendable, 7, 'Other transfers still update');
-    assert.equal(wallet.snapshot().refreshing, false);
-    assert.equal(wallet.snapshot().busy, false);
-    broken = false;
-    await wallet.refresh();
-    assert.equal(wallet.snapshot().error, '');
-    assert.equal(native.refreshes, 2, 'One native refresh per action');
-  }
+  let broken = true, available = 5;
+  const { load, native } = nativeWalletFixture(undefined, {
+    available: () => available,
+    refresh: () => ({ transfers: broken ? {
+      42: { failure: { name: 'RGB_LIB_Network', message: 'Mint validation RPC unavailable' } },
+      43: { updatedStatus: 'Settled' },
+    } : {} }),
+  });
+  const wallet = load();
+  await wallet.start();
+  available = 7;
+  await wallet.refresh();
+  assert.match(wallet.snapshot().error, /Batch 42: RGB_LIB_Network: Mint validation RPC unavailable/);
+  assert.match(wallet.snapshot().message, /some transfers could not refresh/);
+  assert.equal(wallet.snapshot().assets[0].balance.spendable, 7, 'Other transfers still update');
+  assert.equal(wallet.snapshot().refreshing, false);
+  assert.equal(wallet.snapshot().busy, false);
+  broken = false;
+  await wallet.refresh();
+  assert.equal(wallet.snapshot().error, '');
+  assert.equal(native.refreshes, 2, 'One native refresh per action');
 });
 
 test('RGB Lib refresh explains that unknown-asset receives are still pending', async () => {
   const { load } = nativeWalletFixture();
-  const wallet = load('RGB_L1');
+  const wallet = load();
   await wallet.start();
   await wallet.refresh();
   assert.equal(wallet.snapshot().error, '');
@@ -485,9 +477,9 @@ test('local invoices validate amount, asset and expiry before allocating a recei
   assert.equal(native.invoices[1].durationSeconds, 21600);
 });
 
-test('RGB Lib creates witness invoices; the RLN wallet refuses them', async () => {
+test('witness invoices are created on request; blind is the default', async () => {
   const { load, native } = nativeWalletFixture();
-  const wallet = load('RGB_L1');
+  const wallet = load();
   await wallet.start();
   await wallet.generateInvoice({ amount: '5', durationMinutes: '180', kind: 'witness' });
   assert.deepEqual(JSON.parse(JSON.stringify(native.invoices[0])), {
@@ -499,13 +491,6 @@ test('RGB Lib creates witness invoices; the RLN wallet refuses them', async () =
   await wallet.generateInvoice({ amount: '5', durationMinutes: '180' });
   assert.equal(native.invoices[1].witness, undefined);
   assert.equal(wallet.snapshot().invoice.kind, 'blind');
-
-  const rln = nativeWalletFixture();
-  const rlnWallet = rln.load();
-  await rlnWallet.start();
-  await rlnWallet.generateInvoice({ amount: '5', durationMinutes: '180', kind: 'witness' });
-  assert.match(rlnWallet.snapshot().error, /RGB Lib tab/);
-  assert.equal(rln.native.invoices.length, 0);
 });
 
 test('BFA receive preserves the asset constraint and never silently removes a requested amount', async () => {
@@ -536,7 +521,7 @@ test('UTXO preparation explains existing allocations without silently creating a
   const { load, native } = nativeWalletFixture(undefined, {
     createUtxos: () => { throw new Error('AllocationsAlreadyAvailable'); },
   });
-  const wallet = load('RGB_L1');
+  const wallet = load();
   await wallet.start();
   await wallet.prepareReceive();
   assert.deepEqual(native.createdUtxos, [{ upTo: true, num: 4, size: 1000, feeRate: 2 }]);
@@ -547,7 +532,7 @@ test('UTXO preparation explains existing allocations without silently creating a
 
 test('additional UTXOs require approval and bypass the existing allocation count exactly once', async (t) => {
   const { load, native } = nativeWalletFixture(undefined, { createUtxos: () => 3 });
-  const wallet = load('RGB_L1');
+  const wallet = load();
   await wallet.start();
   t.after(() => wallet.snapshot().prompt?.resolve(false));
   const task = wallet.prepareReceive('additional');
@@ -617,7 +602,7 @@ test('cancelling an invoice fails only its batch after approval and refreshes th
         return true;
       },
     });
-    const wallet = load('RGB_L1');
+    const wallet = load();
     await wallet.start();
     await wallet.generateInvoice({ amount: '', durationMinutes: '180' });
     t.after(() => wallet.snapshot().prompt?.resolve(false));
@@ -654,7 +639,7 @@ test('invoice cancellation rejects sends, burns, advanced receives and missing o
     const records = [{ ...pendingInvoice, ...invalid }];
     if (invalid.sharedBatch) records.push({ ...pendingInvoice, idx: 12 });
     const { load, native } = nativeWalletFixture(undefined, { transfers: assetId => assetId ? [] : records });
-    const wallet = load('RGB_L1');
+    const wallet = load();
     await wallet.start();
     await wallet.cancelInvoice(11);
     assert.ok(wallet.snapshot().error, JSON.stringify(invalid));
@@ -667,7 +652,7 @@ test('invoice cancellation respects rejection and rechecks transfer and wallet s
   for (const change of ['reject', 'progress', 'batch', 'wallet']) {
     let record = { ...pendingInvoice };
     const { load, native } = nativeWalletFixture(undefined, { transfers: assetId => assetId ? [] : [record] });
-    const wallet = load('RGB_L1');
+    const wallet = load();
     await wallet.start();
     t.after(() => wallet.snapshot().prompt?.resolve(false));
     const task = wallet.cancelInvoice(11);
@@ -696,7 +681,7 @@ test('native refresh or refusal is never reported as a cancelled invoice', async
         return true; // Native refreshed the receive instead of failing it.
       },
     });
-    const wallet = load('RGB_L1');
+    const wallet = load();
     await wallet.start();
     await wallet.generateInvoice({ amount: '', durationMinutes: '180' });
     t.after(() => wallet.snapshot().prompt?.resolve(false));
@@ -718,7 +703,7 @@ test('confirmed invoice cancellation stays visible and cannot be copied when bal
     readError: () => record.status === 'Failed',
     failTransfers: () => { record = { ...record, status: 'Failed' }; return true; },
   });
-  const wallet = load('RGB_L1');
+  const wallet = load();
   await wallet.start();
   await wallet.generateInvoice({ amount: '', durationMinutes: '180' });
   t.after(() => wallet.snapshot().prompt?.resolve(false));
@@ -774,46 +759,6 @@ test('an expired request closes the wallet confirmation promptly', async () => {
   assert.equal(wallet.snapshot().prompt, null);
 });
 
-test('Wallet tab defaults to Utexo signet even when a mock faucet and network override exist', () => {
-  const env = { EXPO_PUBLIC_DEMO_MOCK_FAUCET_URL: 'http://192.168.1.10:31020', EXPO_PUBLIC_UTEXO_NETWORK: 'regtest' };
-  const exports = {};
-  const source = ts.transpileModule(read('../utils/env.ts'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  vm.runInNewContext(source, {
-    exports, process: { env }, URL, Error,
-    require: name => {
-      assert.equal(name, 'react-native');
-      return { Platform: { OS: 'ios' } };
-    },
-  });
-  const signet = exports.buildDemoWalletConfig();
-  assert.equal(signet.network, 'utexo');
-  assert.equal(signet.unlockParams.indexerUrl, 'https://dev.esplora-01.mint.utexo.com');
-  assert.equal(signet.unlockParams.proxyEndpoint, 'rpcs://rgb-proxy.utexo.com/json-rpc');
-  const local = exports.buildDemoWalletConfig('regtest');
-  assert.equal(local.network, 'regtest');
-  assert.equal(local.unlockParams.indexerUrl, '192.168.1.10:51211');
-  assert.equal(local.unlockParams.proxyEndpoint, 'rpc://192.168.1.10:31210/json-rpc');
-  assert.equal(local.unlockParams.ethRpcUrl, 'http://192.168.1.10:31020/rpc');
-  env.EXPO_PUBLIC_DEMO_MOCK_FAUCET_URL = 'invalid';
-  assert.equal(exports.buildDemoWalletConfig().network, 'utexo');
-  assert.throws(() => exports.buildDemoWalletConfig('regtest'));
-  delete env.EXPO_PUBLIC_DEMO_MOCK_FAUCET_URL;
-  env.EXPO_PUBLIC_RLN_INDEXER_URL = 'local-indexer:50001';
-  env.EXPO_PUBLIC_RLN_PROXY_ENDPOINT = 'rpc://local-proxy:3000/json-rpc';
-  assert.equal(exports.buildDemoWalletConfig('regtest').unlockParams.indexerUrl, 'local-indexer:50001');
-  assert.equal(exports.buildDemoWalletConfig('regtest').unlockParams.proxyEndpoint, 'rpc://local-proxy:3000/json-rpc');
-  const mainnet = exports.buildDemoWalletConfig('mainnet');
-  assert.equal(mainnet.network, 'mainnet');
-  assert.equal(mainnet.unlockParams.indexerUrl, 'ssl://electrs-01.utexo.com:50002');
-  assert.equal(mainnet.unlockParams.proxyEndpoint, 'rpcs://rgb-proxy.utexo.com/json-rpc');
-  const publicSignet = exports.buildDemoWalletConfig('signet');
-  assert.equal(publicSignet.network, 'signet');
-  assert.equal(publicSignet.unlockParams.indexerUrl, 'ssl://electrum.iriswallet.com:50033');
-  assert.throws(() => exports.buildDemoWalletConfig('testnet'), /Unsupported/);
-});
-
 test('selecting a network before opening only saves a local preference', async () => {
   const { load, calls, stats, storage } = nativeWalletFixture();
   const wallet = load();
@@ -823,7 +768,7 @@ test('selecting a network before opening only saves a local preference', async (
   await wallet.selectNetwork('regtest');
   assert.equal(wallet.snapshot().network, 'regtest');
   assert.equal(wallet.snapshot().ready, false);
-  assert.equal(storage.get('utexo-demo-wallet-network-v1'), 'regtest');
+  assert.equal(storage.get(networkKey), 'regtest');
   assert.deepEqual(calls, []);
   assert.equal(stats.cores, 0);
   assert.equal(stats.clients, 0);
@@ -842,7 +787,8 @@ test('opening waits for the persisted network before creating a native wallet', 
   await opening;
   assert.equal(wallet.snapshot().network, 'regtest');
   assert.equal(native.nodes[0].network, 'regtest');
-  assert.deepEqual(native.keys, ['utexo-demo-wallet-v1-regtest']);
+  assert.ok(native.keys.includes(credentialsKey('regtest')));
+  assert.ok(!native.keys.includes(credentialsKey('utexo')));
 });
 
 test('switching clears old data/sessions, separates storage, and restarts saved nodes on return', async () => {
@@ -864,16 +810,17 @@ test('switching clears old data/sessions, separates storage, and restarts saved 
   assert.equal(stats.cores, 1);
   assert.equal(stats.clients, 1);
   assert.equal(stats.listeners, 2);
-  assert.deepEqual(native.keys, ['utexo-demo-wallet-v1-utexo', 'utexo-demo-wallet-v1-regtest']);
-  assert.equal(native.nodes[0].storageDirPath, '/mock-wallet/wallet-connect-v1/utexo');
-  assert.equal(native.nodes[1].storageDirPath, '/mock-wallet/wallet-connect-v1/regtest');
-  assert.ok(native.storageReads.includes('utexo-burn-journal-v1:rgb:utexo:saved-node-pubkey'));
-  assert.ok(native.storageReads.includes('utexo-burn-journal-v1:rgb:regtest:saved-node-pubkey'));
+  for (const [index, network] of ['utexo', 'regtest'].entries()) {
+    assert.ok(native.keys.includes(credentialsKey(network)));
+    assert.equal(native.nodes[index].storageDirPath, walletDirectory(network));
+  }
+  assert.ok(native.storageReads.includes('utexo-burn-journal-v1:rgb:utexo:RGB-L1-saved-node-pubkey'));
+  assert.ok(native.storageReads.includes('utexo-burn-journal-v1:rgb:regtest:RGB-L1-saved-node-pubkey'));
   await wallet.selectNetwork('utexo');
   assert.equal(wallet.snapshot().address, 'saved-btc-address');
-  assert.equal(storage.get('utexo-demo-wallet-network-v1'), 'utexo');
+  assert.equal(storage.get(networkKey), 'utexo');
   assert.equal(native.nodes.length, 2, 'returning restarts the original SDK instance');
-  assert.deepEqual(native.lifecycle, ['unlock:utexo', 'shutdown:utexo', 'unlock:regtest', 'shutdown:regtest', 'reinit:utexo']);
+  assert.deepEqual(native.lifecycle, ['shutdown:utexo', 'shutdown:regtest', 'reinit:utexo']);
   await assert.rejects(oldProvider.burnAsset({}), /network changed/);
   assert.equal(native.requests.length, 0, 'a stale provider stays invalid after switching back');
   assert.equal(wallet.snapshot().lastRequest, null);
@@ -916,10 +863,10 @@ test('switching is blocked while native refresh or user approval is active', asy
   assert.equal(await approval, false);
 });
 
-test('failed unlock on the new network shows no old balances and can be retried', async () => {
+test('failed open on the new network shows no old balances and can be retried', async () => {
   let broken = true;
   const { load, native } = nativeWalletFixture(undefined, {
-    unlock: network => { if (network === 'regtest' && broken) throw new Error('Indexer unavailable'); },
+    rgbInit: network => { if (network === 'regtest' && broken) throw new Error('Indexer unavailable'); },
   });
   const wallet = load();
   await wallet.start();
@@ -934,7 +881,7 @@ test('failed unlock on the new network shows no old balances and can be retried'
   await wallet.start();
   assert.equal(wallet.snapshot().ready, true);
   assert.equal(wallet.snapshot().address, 'saved-regtest-address');
-  assert.deepEqual(native.keys, ['utexo-demo-wallet-v1-utexo', 'utexo-demo-wallet-v1-regtest', 'utexo-demo-wallet-v1-regtest']);
+  assert.deepEqual(native.mnemonics, Array(3).fill('saved-rgb-mnemonic'), 'The retry uses the saved keys');
 });
 
 test('failure to disconnect a persisted session or stop the node prevents a network switch', async () => {
@@ -1003,7 +950,7 @@ test('local burn converts decimal amounts exactly and persists without a website
     burnAvailable: true, precision: 6, available: () => 2_000_000,
   });
   client.sessions = {};
-  const wallet = load('RGB_L1');
+  const wallet = load();
   await wallet.start();
   t.after(() => wallet.snapshot().prompt?.resolve(false));
   const form = { ...localBurnForm, amount: '1.250001', payoutChainId: 'eip155:1' };
@@ -1039,7 +986,7 @@ test('local burn converts decimal amounts exactly and persists without a website
 
 test('local burn to Tron keeps the Base58Check address and commits its routed destination', async (t) => {
   const { load, native } = nativeWalletFixture(undefined, { burnAvailable: true });
-  const wallet = load('RGB_L1');
+  const wallet = load();
   await wallet.start();
   t.after(() => wallet.snapshot().prompt?.resolve(false));
   const tronAddress = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
@@ -1057,7 +1004,7 @@ test('local burn to Tron keeps the Base58Check address and commits its routed de
 
 test('rejecting a local burn neither invokes native burn nor creates a journal entry', async () => {
   const { load, native } = nativeWalletFixture(undefined, { burnAvailable: true });
-  const wallet = load('RGB_L1');
+  const wallet = load();
   await wallet.start();
   const task = wallet.burnAsset(localBurnForm);
   (await waitForWalletPrompt(wallet)).resolve(false);
@@ -1069,7 +1016,7 @@ test('rejecting a local burn neither invokes native burn nor creates a journal e
 
 test('local burn rejects invalid amounts, non-BFA assets, recipients and payout networks before approval', async () => {
   const { load, native } = nativeWalletFixture(undefined, { burnAvailable: true });
-  const wallet = load('RGB_L1');
+  const wallet = load();
   await wallet.start();
   for (const invalid of [
     { amount: '0' }, { amount: '6' }, { amount: '0.1' }, { amount: '1e2' },
@@ -1091,7 +1038,7 @@ test('local burn rejects invalid amounts, non-BFA assets, recipients and payout 
 test('local burn rechecks available balance after approval', async (t) => {
   let available = 5;
   const { load, native } = nativeWalletFixture(undefined, { burnAvailable: true, available: () => available });
-  const wallet = load('RGB_L1');
+  const wallet = load();
   await wallet.start();
   t.after(() => wallet.snapshot().prompt?.resolve(false));
   const task = wallet.burnAsset(localBurnForm);
@@ -1106,7 +1053,7 @@ test('local burn rechecks available balance after approval', async (t) => {
 
 test('local burn cannot execute after its wallet context changes during approval', async (t) => {
   const { load, native } = nativeWalletFixture(undefined, { burnAvailable: true });
-  const wallet = load('RGB_L1');
+  const wallet = load();
   await wallet.start();
   t.after(() => wallet.snapshot().prompt?.resolve(false));
   const task = wallet.burnAsset(localBurnForm);
@@ -1121,7 +1068,7 @@ test('local burn cannot execute after its wallet context changes during approval
 test('an ambiguous local native burn blocks another burn, including after reopening the journal', async (t) => {
   const options = { burnAvailable: true, burn: () => { throw new Error('Native connection lost'); } };
   const { load, native, storage } = nativeWalletFixture(undefined, options);
-  const wallet = load('RGB_L1');
+  const wallet = load();
   await wallet.start();
   t.after(() => wallet.snapshot().prompt?.resolve(false));
   const task = wallet.burnAsset(localBurnForm);
@@ -1134,7 +1081,7 @@ test('an ambiguous local native burn blocks another burn, including after reopen
   assert.equal(native.burns.length, 1);
   const reopened = nativeWalletFixture(undefined, { burnAvailable: true });
   for (const [key, value] of storage) reopened.storage.set(key, value);
-  const restored = reopened.load('RGB_L1');
+  const restored = reopened.load();
   await restored.start();
   await restored.burnAsset(localBurnForm);
   assert.match(restored.snapshot().error, /unresolved outcome/);
@@ -1147,7 +1094,7 @@ test('refresh saves a known local burn result after storage failure without burn
   const { load, native } = nativeWalletFixture(undefined, {
     burnAvailable: true, saveError: () => broken, burn: () => { broken = true; },
   });
-  const wallet = load('RGB_L1');
+  const wallet = load();
   await wallet.start();
   t.after(() => wallet.snapshot().prompt?.resolve(false));
   const task = wallet.burnAsset(localBurnForm);
@@ -1167,7 +1114,7 @@ test('local burn retains its result when the subsequent balance refresh fails', 
   const { load, native } = nativeWalletFixture(undefined, {
     burnAvailable: true, burn: () => { burned = true; }, readError: () => burned,
   });
-  const wallet = load('RGB_L1');
+  const wallet = load();
   await wallet.start();
   t.after(() => wallet.snapshot().prompt?.resolve(false));
   const task = wallet.burnAsset(localBurnForm);
@@ -1194,49 +1141,32 @@ test('burn amount and Max helpers preserve decimals and reject unsafe numeric ba
   assert.throws(() => assertBurnBalance('1', undefined), /unsupported available balance/);
 });
 
-test('RLN and RGB Lib coexist with separate keys, directories, preferences, journals and sessions', async () => {
+test('saved wallets keep their keys, directories, preferences, journals and sessions', async () => {
+  // Wallets on devices are stored under these names: changing one hides a wallet.
   const { load, native, stats, storage } = nativeWalletFixture(undefined, { burnAvailable: true });
-  const rln = load();
-  const rgb = load('RGB_L1');
-  assert.notEqual(rln, rgb);
-  await rln.start();
+  const rgb = load();
   await rgb.start();
-  assert.equal(rln.snapshot().ready, true, rln.snapshot().error);
   assert.equal(rgb.snapshot().ready, true, rgb.snapshot().error);
-  assert.equal(rln.snapshot().protocol, 'RGB_LN');
-  assert.equal(rgb.snapshot().protocol, 'RGB_L1');
-  // RLN has no payout routes, so it cannot commit a burn destination.
-  assert.equal(rln.snapshot().burnAvailable, false);
   assert.equal(rgb.snapshot().burnAvailable, true);
-  assert.equal(native.nodes[0].storageDirPath, '/mock-wallet/wallet-connect-v1/utexo');
-  assert.equal(native.nodes[1].storageDirPath, '/mock-wallet/wallet-connect-v1/RGB_L1/utexo/default/taproot');
-  assert.ok(native.keys.includes('utexo-demo-wallet-v1-utexo'));
+  assert.equal(native.nodes[0].storageDirPath, '/mock-wallet/wallet-connect-v1/RGB_L1/utexo/default/taproot');
   assert.ok(native.keys.includes('utexo-demo-wallet-v1-RGB_L1-utexo-default-taproot'));
-  assert.ok(native.storageReads.includes('utexo-burn-journal-v1:rgb:utexo:saved-node-pubkey'));
   assert.ok(native.storageReads.includes('utexo-burn-journal-v1:rgb:utexo:RGB-L1-saved-node-pubkey'));
-  assert.deepEqual(stats.coreOptions.map((config) => config.customStoragePrefix), [
-    'utexo-demo-wallet-webrgb-v2', 'utexo-demo-wallet-webrgb-v2-RGB_L1',
-  ]);
-  assert.equal(stats.transports[0].account, 'saved-node-pubkey');
-  assert.equal(stats.transports[1].account, 'RGB-L1-saved-node-pubkey');
-  assert.ok(stats.transports[1].methods.includes('burnAsset'));
-  assert.ok(stats.transports[1].methods.includes('getConsignment'));
-  const original = rln.snapshot();
+  assert.deepEqual(stats.coreOptions.map((config) => config.customStoragePrefix), ['utexo-demo-wallet-webrgb-v2-RGB_L1']);
+  assert.equal(stats.transports[0].account, 'RGB-L1-saved-node-pubkey');
+  assert.ok(stats.transports[0].methods.includes('burnAsset'));
+  assert.ok(stats.transports[0].methods.includes('getConsignment'));
   await rgb.selectNetwork('regtest');
   assert.equal(rgb.snapshot().network, 'regtest');
   assert.equal(rgb.snapshot().ready, true, rgb.snapshot().error);
-  assert.equal(rln.snapshot(), original, 'Switching RGB Lib must not modify RLN');
   assert.equal(storage.get('utexo-demo-wallet-network-v1-RGB_L1'), 'regtest');
-  assert.equal(storage.has('utexo-demo-wallet-network-v1'), false);
   await rgb.selectNetwork('utexo');
   assert.equal(rgb.snapshot().ready, true, rgb.snapshot().error);
-  assert.equal(native.nodes.length, 3, 'Returning reuses the stopped RGB Lib facade');
+  assert.equal(native.nodes.length, 2, 'Returning reuses the stopped RGB Lib facade');
 });
 
 test('RGB Lib keeps unknown-asset pending receives and uses its own invoice actions', async () => {
   const { load, native } = nativeWalletFixture();
-  const rln = load();
-  const rgb = load('RGB_L1');
+  const rgb = load();
   await rgb.start();
   assert.equal(rgb.snapshot().ready, true, rgb.snapshot().error);
   assert.equal(rgb.snapshot().transfers.length, 3);
@@ -1245,32 +1175,28 @@ test('RGB Lib keeps unknown-asset pending receives and uses its own invoice acti
   await rgb.generateInvoice({ amount: '5', durationMinutes: '180' });
   assert.equal(native.invoices.length, 1);
   assert.equal(rgb.snapshot().invoice.amount, 5);
-  assert.equal(rln.snapshot().invoice, null);
   await rgb.burnAsset({ assetId: 'rgb:test', amount: '1', payoutChainId: '1', payoutAddress: '0x' + '12'.repeat(20) });
   assert.match(rgb.snapshot().error, /Burn is unavailable/);
   assert.equal(native.burns.length, 0);
   assert.equal(rgb.snapshot().prompt, null);
 });
 
-test('RGB Lib saves keys before init and retries a missing native backend without affecting Wallet', async () => {
+test('RGB Lib saves keys before init and retries a missing native backend', async () => {
   let missing = true;
   const { load, native, calls } = nativeWalletFixture(undefined, {
     newRgbKeys: true,
     rgbInit: () => { if (missing) throw new Error('NATIVE_BACKEND_UNAVAILABLE'); },
   });
-  const rgb = load('RGB_L1');
+  const rgb = load();
   await rgb.start();
   assert.equal(rgb.snapshot().ready, false);
   assert.equal(rgb.snapshot().error, 'NATIVE_BACKEND_UNAVAILABLE');
   assert.ok(calls.indexOf('replaceCredentials') < calls.indexOf('init'));
-  const rln = load();
-  await rln.start();
-  assert.equal(rln.snapshot().ready, true, rln.snapshot().error);
   missing = false;
   await rgb.start();
   assert.equal(rgb.snapshot().ready, true, rgb.snapshot().error);
   assert.equal(calls.filter((call) => call === 'replaceCredentials').length, 1);
-  assert.equal(native.nodes[0].storageDirPath, native.nodes[2].storageDirPath);
+  assert.equal(native.nodes[0].storageDirPath, native.nodes[1].storageDirPath);
 });
 
 test('RGB Lib retains a failed cleanup handle and closes it before opening another native wallet', async () => {
@@ -1279,7 +1205,7 @@ test('RGB Lib retains a failed cleanup handle and closes it before opening anoth
     rgbInit: () => { if (failOpen) throw new Error('Could not initialize'); },
     dispose: () => { if (failClose) throw new Error('Could not close'); },
   });
-  const rgb = load('RGB_L1');
+  const rgb = load();
   await rgb.start();
   assert.equal(rgb.snapshot().ready, false);
   assert.match(rgb.snapshot().error, /Retry Open wallet/);
@@ -1293,11 +1219,12 @@ test('RGB Lib retains a failed cleanup handle and closes it before opening anoth
 });
 
 
-test('RGB Lib requires explicit per-network endpoints and chain IDs instead of inheriting RLN settings', () => {
+test('RGB Lib requires explicit per-network endpoints and chain IDs', () => {
+  // Names without RGB_LIB must not be read.
   const env = {
-    EXPO_PUBLIC_UTEXO_INDEXER_URL: 'https://old-rln.example',
-    EXPO_PUBLIC_UTEXO_PROXY_ENDPOINT: 'rpcs://old-rln.example/rpc',
-    EXPO_PUBLIC_UTEXO_ETH_RPC_URL: 'https://old-evm.example',
+    EXPO_PUBLIC_UTEXO_INDEXER_URL: 'https://unused.example',
+    EXPO_PUBLIC_UTEXO_PROXY_ENDPOINT: 'rpcs://unused.example/rpc',
+    EXPO_PUBLIC_UTEXO_ETH_RPC_URL: 'https://unused-evm.example',
   };
   assert.throws(() => fixture(undefined, {}, env).loadRgbConfig()('utexo'), /EXPO_PUBLIC_RGB_LIB_UTEXO_INDEXER_URL/);
   const configured = { ...env,
@@ -1340,7 +1267,7 @@ test('failure after opening RGB Lib retains ownership until native cleanup succe
     capabilities: () => { if (failRead) throw new Error('Capability read failed'); },
     dispose: () => { if (failClose) throw new Error('Cleanup failed'); },
   });
-  const rgb = load('RGB_L1');
+  const rgb = load();
   await rgb.start();
   assert.match(rgb.snapshot().error, /cleanup failed/);
   await rgb.start();
@@ -1353,16 +1280,14 @@ test('failure after opening RGB Lib retains ownership until native cleanup succe
 
 
 const rgbKey = 'utexo-demo-wallet-v1-RGB_L1-utexo-default-taproot';
-const rgbDirectory = 'file:///mock-wallet/wallet-connect-v1/RGB_L1/utexo/default/taproot';
+// The wallet directory, restored directories and password backups.
+const rgbDirectory = 'file:///mock-wallet/wallet-connect-v1/RGB_L1/utexo/default';
 
 test('Delete wallet closes RGB Lib, removes only its selected profile and creates fresh keys on Open', async () => {
   const { load, calls, native, savedKeys, client } = nativeWalletFixture(undefined, { regenerateRgbKeys: true });
-  const rln = load();
-  const rgb = load('RGB_L1');
-  await rln.start();
+  const rgb = load();
   await rgb.start();
   await rgb.generateInvoice({ amount: '5', durationMinutes: '180' });
-  const rlnState = rln.snapshot();
   const oldProvider = rgb.provider(context());
   await rgb.deleteWallet('utexo');
   assert.equal(rgb.snapshot().error, '');
@@ -1383,11 +1308,10 @@ test('Delete wallet closes RGB Lib, removes only its selected profile and create
   assert.ok(calls.indexOf('deleteFiles') < calls.indexOf('deleteCredentials'));
   assert.equal(savedKeys.has(rgbKey), false);
   assert.equal(savedKeys.get(rgbKey.replace('utexo-default', 'regtest-default')), 'saved-rgb-mnemonic');
-  assert.equal(rln.snapshot(), rlnState);
-  assert.equal(native.nodes.length, 2, 'Deleting does not open another wallet');
+  assert.equal(native.nodes.length, 1, 'Deleting does not open another wallet');
   await rgb.start();
   assert.equal(rgb.snapshot().ready, true, rgb.snapshot().error);
-  assert.equal(native.nodes.length, 3, 'Open must not reuse a disposed facade');
+  assert.equal(native.nodes.length, 2, 'Open must not reuse a disposed facade');
   assert.deepEqual(native.mnemonics, ['saved-rgb-mnemonic', 'new-rgb-mnemonic']);
   await assert.rejects(oldProvider.burnAsset({}), /network changed/);
   assert.equal(native.requests.length, 0);
@@ -1397,7 +1321,7 @@ test('Delete wallet also works before Open and without valid indexer configurati
   const { load, native, savedKeys } = nativeWalletFixture(undefined, {
     env: { EXPO_PUBLIC_RGB_LIB_UTEXO_INDEXER_URL: '' },
   });
-  const rgb = load('RGB_L1');
+  const rgb = load();
   await rgb.start();
   assert.match(rgb.snapshot().error, /INDEXER_URL/);
   await rgb.deleteWallet('utexo');
@@ -1414,7 +1338,7 @@ test('a failed sbc profile can be deleted and replaced without opening it succes
     rgbInit: () => { if (oldProfile) throw new Error('WALLET_PROFILE_MISMATCH'); },
     deleteFiles: () => { oldProfile = false; },
   });
-  const rgb = load('RGB_L1');
+  const rgb = load();
   await rgb.start();
   assert.equal(rgb.snapshot().error, 'WALLET_PROFILE_MISMATCH');
   await rgb.deleteWallet('utexo');
@@ -1431,7 +1355,7 @@ test('native cleanup failures retain keys/data until Delete wallet can close the
       rgbInit: () => { if (failedOpen) throw new Error('WALLET_PROFILE_MISMATCH'); },
       dispose: () => { if (failClose) throw new Error('Close failed'); },
     });
-    const rgb = load('RGB_L1');
+    const rgb = load();
     await rgb.start();
     await rgb.deleteWallet('utexo');
     assert.match(rgb.snapshot().error, /Close failed/);
@@ -1460,14 +1384,14 @@ test('partial deletion stays blocked across app restart and can be retried safel
       },
     };
     const { load, savedKeys } = nativeWalletFixture(undefined, options);
-    const rgb = load('RGB_L1');
+    const rgb = load();
     await rgb.start();
     await rgb.deleteWallet('utexo');
     assert.match(rgb.snapshot().error, /Could not delete wallet/);
     assert.equal(savedKeys.get(`${rgbKey}-deleting`), '1');
     if (failure !== 'marker') assert.equal(savedKeys.get(rgbKey), 'saved-rgb-mnemonic');
     const restarted = nativeWalletFixture(undefined, { ...options, savedKeys });
-    const afterRestart = restarted.load('RGB_L1');
+    const afterRestart = restarted.load();
     await afterRestart.start();
     assert.match(afterRestart.snapshot().error, /deletion is incomplete/);
     assert.equal(restarted.native.nodes.length, 0);
@@ -1485,7 +1409,7 @@ test('a failed deletion marker write or session disconnect leaves persisted wall
     const { load, client, native, savedKeys } = nativeWalletFixture(undefined, {
       writeKey: () => { if (failure === 'marker') throw new Error('Keychain unavailable'); },
     });
-    const rgb = load('RGB_L1');
+    const rgb = load();
     await rgb.start();
     if (failure === 'session') client.disconnectSession = async () => { throw new Error('Relay unavailable'); };
     await rgb.deleteWallet('utexo');
@@ -1501,7 +1425,7 @@ test('Delete wallet is blocked during an operation or approval and rejects stale
   let release;
   const pending = new Promise(resolve => { release = resolve; });
   const { load, native } = nativeWalletFixture(undefined, { refresh: () => pending });
-  const rgb = load('RGB_L1');
+  const rgb = load();
   await rgb.start();
   const refreshing = rgb.refresh();
   await rgb.deleteWallet('utexo');
@@ -1522,7 +1446,7 @@ test('Delete wallet is blocked during an operation or approval and rejects stale
 
 test('deletion revokes queued website requests and blocks concurrent Open, Delete and network switching', async () => {
   const { load, native } = nativeWalletFixture();
-  const rgb = load('RGB_L1');
+  const rgb = load();
   await rgb.start();
   let release;
   rgb.queue = new Promise(resolve => { release = resolve; });
@@ -1544,9 +1468,251 @@ test('deletion revokes queued website requests and blocks concurrent Open, Delet
 });
 
 
+const vssError = (code) => Object.assign(new Error(`engine: ${code}`), { code });
+const rgbDirectoryKey = `${rgbKey}-directory`;
+const rgbBackup = `${rgbDirectory}/backups/1700000000000.rgb-backup`;
+
+test('the cloud backup runs only on request, and a conflict is explained and never retried', async () => {
+  let conflict = false;
+  const { load, calls } = nativeWalletFixture(undefined, {
+    vssInfo: () => ({ backupExists: true, serverVersion: 4, backupRequired: true, lastBackupError: null }),
+    vssBackup: () => { if (conflict) throw vssError('VSS_VERSION_CONFLICT'); return 5; },
+  });
+  const rgb = load();
+  await rgb.start();
+  await rgb.refresh();
+  assert.equal(calls.some((call) => call.startsWith('vss')), false);
+  await rgb.checkCloudBackup();
+  assert.equal(rgb.snapshot().cloudBackup.serverVersion, 4);
+  await rgb.backupToCloud();
+  assert.equal(rgb.snapshot().cloudBackup.serverVersion, 5);
+  assert.equal(rgb.snapshot().cloudBackup.backupRequired, false);
+  conflict = true;
+  await rgb.backupToCloud();
+  assert.match(rgb.snapshot().error, /not replaced.*retrying will not help/s);
+  assert.equal(rgb.snapshot().ready, true, 'The wallet stays open');
+  assert.deepEqual(calls.filter((call) => call.startsWith('vss')), ['vssInfo', 'vssBackup', 'vssBackup']);
+});
+
+test('restore from cloud closes the wallet, restores before connecting, and opens a new one', async () => {
+  const { load, calls, native, client } = nativeWalletFixture();
+  const rgb = load();
+  await rgb.start();
+  const oldProvider = rgb.provider(context());
+  await rgb.restoreBackup('utexo', { from: 'cloud' });
+  assert.equal(rgb.snapshot().error, '');
+  assert.equal(rgb.snapshot().ready, true);
+  assert.equal(rgb.snapshot().busy, false);
+  assert.match(rgb.snapshot().message, /restored from the cloud/);
+  assert.deepEqual(calls, ['init', 'dispose', 'init', 'vssRestore', 'dispose', 'init']);
+  assert.equal(new Set(native.nodes.map((node) => node.storageDirPath)).size, 1);
+  assert.equal(Object.keys(client.sessions).length, 0);
+  await assert.rejects(oldProvider.burnAsset({}), /network changed/);
+});
+
+test('a failed restore from cloud opens the previous wallet and shows the reason', async () => {
+  for (const [code, message] of [['VSS_NETWORK', /did not respond/], ['VSS_BACKUP_NOT_FOUND', /no cloud backup/], ['INVALID_BACKUP', /could not be opened/]]) {
+    const { load, calls } = nativeWalletFixture(undefined, { vssRestore: () => { throw vssError(code); } });
+    const rgb = load();
+    await rgb.start();
+    await rgb.restoreBackup('utexo', { from: 'cloud' });
+    assert.match(rgb.snapshot().error, message);
+    assert.equal(rgb.snapshot().ready, true);
+    assert.deepEqual(calls, ['init', 'dispose', 'init', 'vssRestore', 'dispose', 'init']);
+  }
+});
+
+test('a password backup gets its name only when complete, and the newest one is used', async () => {
+  let fail = true;
+  const { load, native, files } = nativeWalletFixture(undefined, {
+    files: [rgbBackup],
+    exportFile: () => { if (fail) throw new Error('Disk full'); },
+  });
+  const rgb = load();
+  await rgb.start();
+  assert.equal(rgb.snapshot().backupSavedAt, 1700000000000);
+  await rgb.savePasswordBackup('');
+  assert.match(rgb.snapshot().error, /Enter a backup password/);
+  await rgb.savePasswordBackup('secret');
+  assert.match(rgb.snapshot().error, /Disk full/);
+  assert.equal(rgb.snapshot().backupSavedAt, 1700000000000);
+  fail = false;
+  await rgb.savePasswordBackup('secret');
+  assert.equal(rgb.snapshot().error, '');
+  assert.ok(rgb.snapshot().backupSavedAt > 1700000000000);
+  assert.equal(native.exports.at(-1).filePath, '/mock-wallet/wallet-connect-v1/RGB_L1/utexo/default/backups/partial');
+  assert.deepEqual([...files], [rgbBackup, `${rgbDirectory}/backups/${rgb.snapshot().backupSavedAt}.rgb-backup`]);
+  assert.equal(JSON.stringify(rgb.snapshot()).includes('secret'), false);
+});
+
+test('a password restore switches to a new directory only after the wallet opened there', async () => {
+  const { load, native, storage, savedKeys } = nativeWalletFixture(undefined, {
+    files: [rgbBackup],
+    rgbInit: () => {
+      if (native.nodes.at(-1).storageDirPath.includes('/restored-') && native.nodes.length === 2)
+        assert.equal(storage.has(rgbDirectoryKey), false);
+    },
+  });
+  const rgb = load();
+  await rgb.start();
+  await rgb.restoreBackup('utexo', { from: 'file', password: 'secret' });
+  assert.equal(rgb.snapshot().error, '');
+  assert.match(rgb.snapshot().message, /cannot replace it until you restore from cloud/);
+  const [restore] = native.fileRestores;
+  assert.equal(restore.filePath, rgbBackup.replace('file://', ''));
+  assert.equal(restore.password, 'secret');
+  assert.match(restore.dataDir, /default\/restored-\d+$/);
+  assert.deepEqual(native.nodes.map((node) => node.storageDirPath),
+    [`${rgbDirectory}/taproot`.replace('file://', ''), restore.dataDir, restore.dataDir]);
+  assert.equal(storage.get(rgbDirectoryKey), restore.dataDir.split('/').at(-1));
+  assert.deepEqual(native.deletedDirectories, [`${rgbDirectory}/taproot`]);
+
+  // Delete wallet removes everything and the next wallet starts in taproot.
+  await rgb.deleteWallet('utexo');
+  assert.equal(rgb.snapshot().error, '');
+  assert.equal(native.deletedDirectories.at(-1), rgbDirectory);
+  assert.equal(storage.has(rgbDirectoryKey), false);
+  assert.equal(savedKeys.has(rgbKey), false);
+});
+
+test('a failed password restore keeps the current directory', async () => {
+  for (const failure of ['password', 'open', 'switch']) {
+    let failing = false;
+    const { load, native, storage } = nativeWalletFixture(undefined, {
+      files: [rgbBackup],
+      restoreFile: () => { failing = true; if (failure === 'password') throw Object.assign(new Error('WrongPassword'), {
+        code: 'NATIVE_ERROR', cause: { code: 'RGB_LIB_WrongPassword' },
+      }); },
+      rgbInit: () => {
+        if (failure === 'open' && native.nodes.at(-1).storageDirPath.includes('/restored-'))
+          throw new Error('WALLET_PROFILE_MISMATCH');
+      },
+      saveError: () => failing && failure === 'switch',
+    });
+    const rgb = load();
+    await rgb.start();
+    await rgb.restoreBackup('utexo', { from: 'file', password: 'secret' });
+    assert.match(rgb.snapshot().error, failure === 'password' ? /Could not restore: Wrong backup password/ : /Could not restore/);
+    assert.equal(rgb.snapshot().ready, true, failure);
+    assert.equal(storage.has(rgbDirectoryKey), false);
+    const taproot = `${rgbDirectory}/taproot`;
+    assert.equal(native.nodes.at(-1).storageDirPath, taproot.replace('file://', ''));
+    assert.equal(native.deletedDirectories.includes(taproot), false);
+  }
+});
+
+test('a restored directory is deleted only after its wallet has closed', async () => {
+  // Opening the restored wallet works or fails; closing it fails either way.
+  for (const openFails of [false, true]) {
+    let failClose = false;
+    const { load, native, storage, calls } = nativeWalletFixture(undefined, {
+      files: [rgbBackup],
+      restoreFile: () => { failClose = true; },
+      rgbInit: () => {
+        if (openFails && native.nodes.at(-1).storageDirPath.includes('/restored-'))
+          throw new Error('WALLET_PROFILE_MISMATCH');
+      },
+      dispose: () => { if (failClose) throw new Error('Close failed'); },
+    });
+    const rgb = load();
+    await rgb.start();
+    await rgb.restoreBackup('utexo', { from: 'file', password: 'secret' });
+    const restored = `file://${native.fileRestores[0].dataDir}`;
+    assert.match(rgb.snapshot().error, /Could not restore.*Close failed/s);
+    assert.equal(rgb.snapshot().ready, false);
+    await rgb.start();
+    assert.equal(rgb.snapshot().ready, false, 'No other wallet opens while the restored one is open');
+    assert.equal(native.nodes.length, 2);
+    assert.deepEqual(native.deletedDirectories, [], 'The open wallet keeps its directory');
+
+    failClose = false;
+    calls.length = 0;
+    await rgb.start();
+    assert.equal(rgb.snapshot().ready, true, rgb.snapshot().error);
+    assert.deepEqual(calls, ['dispose', 'deleteFiles', 'init']);
+    assert.deepEqual(native.deletedDirectories, [restored]);
+    assert.equal(native.nodes.at(-1).storageDirPath, `${rgbDirectory}/taproot`.replace('file://', ''));
+    assert.equal(storage.has(rgbDirectoryKey), false);
+  }
+});
+
+test('an older wallet that does not close does not keep a failed restore directory', async () => {
+  let failClose = false;
+  const { load, native, storage } = nativeWalletFixture(undefined, {
+    files: [rgbBackup],
+    vssRestore: () => { failClose = true; },
+    dispose: () => { if (failClose) throw new Error('Close failed'); },
+  });
+  const rgb = load();
+  await rgb.start();
+  // The cloud restore leaves its wallet, on taproot, open.
+  await rgb.restoreBackup('utexo', { from: 'cloud' });
+  assert.equal(rgb.snapshot().ready, false);
+  await assert.rejects(rgb.profile.backup.restoreFromFile('utexo', 'secret'), /Close failed/);
+  const restored = `file://${native.fileRestores[0].dataDir}`;
+  assert.deepEqual(native.deletedDirectories, [restored], 'No wallet was opened there');
+
+  failClose = false;
+  await rgb.start();
+  assert.equal(rgb.snapshot().ready, true, rgb.snapshot().error);
+  assert.deepEqual(native.deletedDirectories, [restored], 'taproot stays');
+  assert.equal(storage.has(rgbDirectoryKey), false);
+});
+
+test('a wallet that does not close is never replaced', async () => {
+  let failClose = true;
+  const { load, calls, native } = nativeWalletFixture(undefined, {
+    files: [rgbBackup],
+    dispose: () => { if (failClose) throw new Error('Close failed'); },
+  });
+  const rgb = load();
+  await rgb.start();
+  for (const source of [{ from: 'cloud' }, { from: 'file', password: 'secret' }]) {
+    await rgb.restoreBackup('utexo', source);
+    assert.match(rgb.snapshot().error, /Close failed/);
+    assert.equal(rgb.snapshot().ready, false);
+  }
+  assert.equal(calls.includes('vssRestore') || calls.includes('restoreFile'), false);
+  assert.equal(native.nodes.length, 1);
+  failClose = false;
+  await rgb.start();
+  assert.equal(rgb.snapshot().ready, true, rgb.snapshot().error);
+});
+
+test('restore is blocked during an operation, rejects a stale network and does not depend on listing backups', async () => {
+  let release;
+  const pending = new Promise((resolve) => { release = resolve; });
+  const { load, calls } = nativeWalletFixture(undefined, { refresh: () => pending, listBackupsError: true });
+  const rgb = load();
+  await rgb.start();
+  assert.equal(rgb.snapshot().ready, true, 'An unreadable backup list must not block Open');
+  const refreshing = rgb.refresh();
+  await rgb.restoreBackup('utexo', { from: 'cloud' });
+  release();
+  await refreshing;
+  await rgb.restoreBackup('regtest', { from: 'cloud' });
+  assert.match(rgb.snapshot().error, /Network changed/);
+  assert.equal(rgb.snapshot().ready, true);
+  assert.deepEqual(calls, ['init']);
+});
+
+test('RGB Lib takes an optional VSS URL and leaves the SDK default otherwise', async () => {
+  const unset = nativeWalletFixture();
+  await unset.load().start();
+  assert.equal('vssUrl' in unset.native.nodes[0], false);
+  const set = nativeWalletFixture(undefined, { env: { EXPO_PUBLIC_RGB_LIB_UTEXO_VSS_URL: ' http://vss.test/vss ' } });
+  await set.load().start();
+  assert.equal(set.native.nodes[0].vssUrl, 'http://vss.test/vss');
+  const invalid = nativeWalletFixture(undefined, { env: { EXPO_PUBLIC_RGB_LIB_UTEXO_VSS_URL: 'vss.test' } });
+  const rgb = invalid.load();
+  await rgb.start();
+  assert.match(rgb.snapshot().error, /VSS_URL needs/);
+  assert.equal(invalid.native.nodes.length, 0);
+});
+
 test('local RGB Lib burns commit the routed destination and recover from their separate journal', async (t) => {
   const { load, native, storage } = nativeWalletFixture(undefined, { burnAvailable: true });
-  const rgb = load('RGB_L1');
+  const rgb = load();
   await rgb.start();
   t.after(() => rgb.snapshot().prompt?.resolve(false));
   const form = { ...localBurnForm, payoutChainId: 'eip155:42161' };
@@ -1565,7 +1731,7 @@ test('local RGB Lib burns commit the routed destination and recover from their s
   assert.equal(storage.has('utexo-burn-journal-v1:rgb:utexo:saved-node-pubkey'), false);
   const restart = nativeWalletFixture(undefined, { burnAvailable: true });
   restart.storage.set(key, storage.get(key));
-  const reopened = restart.load('RGB_L1');
+  const reopened = restart.load();
   await reopened.start();
   assert.equal(reopened.snapshot().burns[0].result.txid, result.result.txid);
   assert.deepEqual(JSON.parse(JSON.stringify(reopened.snapshot().burns[0].metadata.burnDestination)), destination);

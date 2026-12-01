@@ -1,6 +1,9 @@
-// RLN's transfer mapper still comes from @utexo/rgb-sdk-rn-rln; WebRGB and the burn
-// journal come from @utexo/rgb-sdk/webrgb, as in the app.
-import { UTEXOWallet } from '@utexo/rgb-sdk-rn-rln';
+import { UTEXOWallet } from '@utexo/rgb-sdk';
+import { CallbackRgbLibRnKeyProvider, RgbLibRn } from '@utexo/rgb-sdk-rn';
+// Not exported: the engine only opens a native module with these versions.
+import {
+  RGB_LIB_BRIDGE_VERSION, RGB_LIB_REVISION, RGB_LIB_VERSION,
+} from '../node_modules/@utexo/rgb-sdk-rn/lib/module/wallet/rgb-lib/config.js';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { keccak_256 } from '@noble/hashes/sha3.js';
@@ -23,14 +26,43 @@ const source = ts.transpileModule(
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   },
 ).outputText;
-// Exercise the public facade and real RLN mapper, substituting only its native port.
-function rlnTransfers(rln, assetId) {
+const fungible = (amount) => ({ type: 'Fungible', amount });
+const nativeTransfer = (value) => ({
+  batchTransferIdx: value.idx, createdAt: '1', updatedAt: '2', status: 'Settled',
+  requestedAssignment: null, assignments: [], recipientId: null, receiveUtxo: null,
+  changeUtxos: [], expiration: null, transportEndpoints: [], invoiceString: null,
+  consignmentPath: null, ...value,
+});
+// Exercise the facade and the real engine with its mapper, substituting only the native module.
+async function engineTransfers(records, assetId) {
+  const binding = {
+    getRuntimeInfo: async () => ({
+      version: RGB_LIB_VERSION, sourceRevision: RGB_LIB_REVISION, bridgeVersion: RGB_LIB_BRIDGE_VERSION,
+      burn: true, consignment: true, bfa: true,
+    }),
+    openWallet: async () => 'handle',
+    closeWallet: async () => {},
+    getWalletIdentity: async () => ({ id: 'identity', network: 'regtest', masterFingerprint: 'abc12345' }),
+    listTransfers: async (_handle, id) => { assert.equal(id, assetId); return records; },
+  };
+  const keys = new CallbackRgbLibRnKeyProvider(async () => `${'abandon '.repeat(11)}about`);
   const wallet = new UTEXOWallet({
-    network: 'regtest', storageDirPath: '/tmp/demo-transfer-test',
-    daemonListeningPort: 30170, ldkPeerListeningPort: 19750,
-  }, { initNode: async () => {}, unlockNode: async () => {} });
-  wallet.engine.rln = rln;
-  return wallet.listTransfers(assetId);
+    engine: new RgbLibRn({ network: 'regtest', storageDirPath: '/tmp/demo-transfer-test' }, keys, () => binding),
+  });
+  try {
+    await wallet.init();
+    return await wallet.listTransfers(assetId);
+  } finally {
+    await wallet.dispose();
+  }
+}
+function historyProvider(wallet, signal) {
+  return createDemoRgbProvider(wallet, {
+    context: { origin: 'https://bridge.example', network: 'utexo', signal, assertAuthorized() {} },
+    confirm: async () => { throw new Error('Reading history must not request approval'); },
+    run: (_method, _args, action) => action(),
+    burn: emptyJournal(), burnEnabled: false,
+  });
 }
 
 const module = { exports: {} };
@@ -49,79 +81,54 @@ const emptyJournal = () => ({
   operations: new BurnOperations({}, { readAll: async () => [], write: async () => {} }),
 });
 
-test('burn history reports the burned amount, never its change, through the real SDK provider', async () => {
+test('transfer history keeps exact amounts from the real engine to the website', async () => {
   const assetId = 'rgb:burn-amount';
   const txid = 'c935a70610b2fafde779ba7f05fe211e8923a86dd6fd934542345ce4eb74c027';
   const records = [
-    { idx: 1, txid, kind: 'Burn', status: 'Settled',
-      requestedAssignment: 'Fungible(100000)',
-      assignments: ['Fungible(900000)'] },
-    { idx: 2, txid: 'ab'.repeat(32), kind: 'Burn', status: 'Settled',
-      requestedAssignment: 'Fungible(1000000)', assignments: [] },
-    { idx: 3, txid: 'cd'.repeat(32), kind: 'Burn', status: 'Settled',
-      assignments: ['Fungible(900000)'] },
-    { idx: 4, txid: 'ef'.repeat(32), kind: 'ReceiveBlind', status: 'Settled',
-      assignments: ['Fungible(1000000)'] },
-  ];
+    { idx: 1, txid, kind: 'Burn', requestedAssignment: fungible('100000') },
+    { idx: 2, txid: 'ab'.repeat(32), kind: 'Burn', requestedAssignment: fungible('18446744073709551615') },
+    { idx: 3, txid: 'cd'.repeat(32), kind: 'Burn' },
+    { idx: 4, txid: 'ef'.repeat(32), kind: 'ReceiveBlind', assignments: [fungible('1000000')] },
+  ].map(nativeTransfer);
+  const original = structuredClone(records);
   let reads = 0;
   const wallet = {
     isDisposed: () => false,
-    async listTransfers(id) { assert.equal(this, wallet); assert.equal(id, assetId); reads++; return rlnTransfers({ rlnListTransfers: async () => records }, id); },
+    async listTransfers(id) { assert.equal(this, wallet); reads++; return engineTransfers(records, id); },
     async refreshWallet() { assert.equal(this, wallet); },
   };
   const abort = new AbortController();
-  const provider = createDemoRgbProvider(wallet, {
-    context: { origin: 'https://bridge.example', signal: abort.signal, assertAuthorized() {} },
-    confirm: async () => { throw new Error('Reading history must not request a burn'); },
-    run: (_method, _args, action) => action(),
-    burn: emptyJournal(), burnEnabled: false,
-  });
+  const provider = historyProvider(wallet, abort.signal);
   const transfers = await provider.listTransfers(assetId);
+  assert.equal(transfers.length, records.length);
   assert.equal(transfers[0].amount, 100000);
   assert.equal(transfers[0].amountBaseUnits, '100000');
   assert.equal(transfers[0].txid, txid);
-  assert.equal(transfers[1].amountBaseUnits, '1000000', 'Full burn with no change');
-  assert.equal(transfers[2].amount, undefined, 'Never use change if the burn amount is unknown');
-  assert.equal(transfers[2].amountBaseUnits, undefined);
-  assert.equal(transfers[3].amount, 1000000, 'Receiving is unchanged');
-  assert.equal(records[0].assignments[0], 'Fungible(900000)', 'Do not modify native transfer data');
-  assert.equal(reads, 1, 'No extra native read to correct the mapping');
+  assert.equal(transfers[1].amount, undefined, 'Too large for a number');
+  assert.equal(transfers[1].amountBaseUnits, '18446744073709551615');
+  assert.equal(transfers[2].amountBaseUnits, undefined, 'Unknown burn amount');
+  assert.equal(transfers[3].amount, 1000000);
+  assert.deepEqual(records, original, 'Do not modify native transfer data');
+  assert.equal(reads, 1);
   const status = await provider.getTransferStatus(txid, assetId);
-  assert.equal(status.transfer.amount, 100000, 'Fallback status uses the same corrected mapping');
+  assert.equal(status.transfer.amount, 100000);
   abort.abort();
   await assert.rejects(provider.listTransfers(assetId), { code: 'NOT_ENABLED' });
   assert.equal(reads, 2, 'A revoked session cannot read native history');
 });
 
-test('the installed SDK supplies exact burn amounts through the demo without a journal workaround', async () => {
-  const assetId = 'rgb:burn-amount', txid = 'c9'.repeat(32);
-  const raw = [
-    { idx: 1, txid, kind: 'Burn', status: 'Settled',
-      requestedAssignment: 'Fungible(100000)', assignments: ['Fungible(900000)'] },
-    { idx: 2, txid: 'ab'.repeat(32), kind: 'Burn', status: 'Settled',
-      requestedAssignment: 'Fungible(18446744073709551615)', assignments: [] },
-    { idx: 3, txid: 'ef'.repeat(32), kind: 'Burn', status: 'Settled', assignments: ['Fungible(42)'] },
-  ];
-  const rln = { async rlnListTransfers(id) { assert.equal(id, assetId); return raw; } };
-  const wallet = { isDisposed: () => false,
-    listTransfers: asset => rlnTransfers(rln, asset) };
-  const sdk = await wallet.listTransfers(assetId);
-  assert.equal(sdk[0].requestedAssignment.amount, 100000);
-  assert.equal(sdk[0].assignments[0].amount, 900000);
-  assert.equal(sdk[0].amountBaseUnits, '100000');
-  const provider = createDemoRgbProvider(wallet, {
-    context: { origin: 'https://bridge.example', network: 'utexo', signal: new AbortController().signal, assertAuthorized() {} },
-    confirm: async () => { throw new Error('Reading history must not request a burn'); },
-    run: (_method, _args, action) => action(),
-    burn: emptyJournal(), burnEnabled: false,
-  });
-  const transfers = await provider.listTransfers(assetId);
-  assert.equal(transfers[0].amount, 100000);
-  assert.equal(transfers[0].amountBaseUnits, '100000');
-  assert.equal(transfers[1].amount, undefined);
-  assert.equal(transfers[1].amountBaseUnits, '18446744073709551615');
-  assert.equal(transfers[2].amountBaseUnits, undefined);
-  assert.equal(transfers.length, raw.length);
+// rgb-lib puts the burned amount in requestedAssignment and the change in
+// assignments. Needs @utexo/rgb-sdk-rn 1.0.0-beta.44 or newer.
+test('a partial burn reports the burned amount, never its change', async () => {
+  const provider = historyProvider({
+    isDisposed: () => false,
+    listTransfers: (id) => engineTransfers([
+      { idx: 1, kind: 'Burn', requestedAssignment: fungible('100000'), assignments: [fungible('900000')] },
+      { idx: 2, kind: 'Burn', assignments: [fungible('900000')] },
+    ].map((record) => nativeTransfer({ txid: 'ab'.repeat(32), ...record })), id),
+  }, new AbortController().signal);
+  const transfers = await provider.listTransfers('rgb:burn-amount');
+  assert.deepEqual(transfers.map((transfer) => transfer.amountBaseUnits), ['100000', undefined]);
 });
 const { createDemoRgbProvider } = module.exports;
 
@@ -173,7 +180,7 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 
-for (const protocol of ['RGB_LN', 'RGB_L1']) test(`packed adapter connects ${protocol}, creates an invoice and returns a complete burn proof`, async (t) => {
+test('packed adapter connects RGB_L1, creates an invoice and returns a complete burn proof', async (t) => {
   const approved = deferred(),
     events = new EventEmitter(),
     dappEvents = new EventEmitter();
@@ -188,8 +195,8 @@ for (const protocol of ['RGB_LN', 'RGB_L1']) test(`packed adapter connects ${pro
     proofReads = 0;
   const assetId = 'rgb:mock',
     txid = 'ab'.repeat(32),
-    network = protocol === 'RGB_L1' ? 'utexo' : 'regtest';
-  const burnDestination = { version: 1, chainId: protocol === 'RGB_L1' ? 'eip155:42161' : 'eip155:31337', address: '0x' + '12'.repeat(20), dstEid: 0 };
+    network = 'utexo';
+  const burnDestination = { version: 1, chainId: 'eip155:42161', address: '0x' + '12'.repeat(20), dstEid: 0 };
   const destinationRoutes = [{ chainId: burnDestination.chainId, dstEid: 0 }];
   const bytes = Buffer.alloc(100000, 37);
   const dapp = {
@@ -269,7 +276,7 @@ for (const protocol of ['RGB_LN', 'RGB_L1']) test(`packed adapter connects ${pro
     disconnectSession: dapp.disconnect,
   };
   const native = {
-    protocol,
+    protocol: 'RGB_L1',
     isDisposed: () => false,
     getNetwork: () => network,
     getBfaCapabilities: async () => ({ burn: true, consignment: true }),
@@ -291,10 +298,8 @@ for (const protocol of ['RGB_LN', 'RGB_L1']) test(`packed adapter connects ${pro
       proofReads++;
       return bytes.toString('base64');
     },
-    listTransfers: asset => rlnTransfers({
-      rlnListTransfers: async () => [{ txid, idx: 3, kind: 'Burn', status: 'Settled',
-        requestedAssignment: 'Fungible(5)', assignments: ['Fungible(95)'] }],
-    }, asset),
+    listTransfers: asset => engineTransfers([nativeTransfer({ txid, idx: 3, kind: 'Burn',
+      requestedAssignment: fungible('5') })], asset),
     // @utexo/rgb-sdk/webrgb reads the shared transaction list and finds the txid.
     listTransactions: async () => [{ txid: 'cd'.repeat(32) }, { txid, confirmationTime: { height: 100 } }],
     getNetworkInfo: async () => ({ blockHeight: 102 }),
@@ -332,7 +337,7 @@ for (const protocol of ['RGB_LN', 'RGB_L1']) test(`packed adapter connects ${pro
   t.after(() => provider.dispose());
   await provider.enable();
   const info = await provider.getInfo();
-  assert.equal(info.protocol, protocol);
+  assert.equal(info.protocol, 'RGB_L1');
   assert.equal(info.ready, true);
   assert.equal(info.network, network);
   assert.deepEqual(info.burnRecipientNamespaces, ['eip155', 'tron']);
@@ -624,11 +629,11 @@ test('witness invoices keep the same three-hour mint window as blind invoices', 
 
 test('getInfo lists only the methods the demo backend serves', async () => {
   const native = {
-    protocol: 'RGB_LN',
+    protocol: 'RGB_L1',
     isDisposed: () => false,
     getNetwork: () => 'regtest',
     getBfaCapabilities: async () => ({ burn: false, consignment: false }),
-    // The SDK lists signMessage for RLN, but the demo backend does not serve it.
+    // A wallet may sign messages, but the demo backend does not serve it.
     signMessage: async () => 'sig',
   };
   const provider = createDemoRgbProvider(native, {

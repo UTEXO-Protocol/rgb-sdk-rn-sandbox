@@ -24,7 +24,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { DEMO_WALLET_NETWORKS } from '@/utils/env';
 import { AppColors as C } from '@/constants/theme';
 import { type DemoWalletService, parseWalletConnectUri } from '@/utils/wallet';
-import { WalletOverview, WalletButton as Button } from '@/components/wallet-overview';
+import { WalletButton as Button } from '@/components/wallet-button';
+import { WalletOverview } from '@/components/wallet-overview';
 
 export function WalletScreen({ wallet }: { wallet: DemoWalletService }) {
   const state = useSyncExternalStore(
@@ -105,7 +106,7 @@ export function WalletScreen({ wallet }: { wallet: DemoWalletService }) {
     const network = state.network;
     Alert.alert(
       `Delete RGB Lib wallet · ${networkLabel}?`,
-      'This permanently removes its saved keys and local RGB data from this device. Funds may become inaccessible without a complete backup. Open wallet will create a new wallet.',
+      'This permanently removes its saved keys, local RGB data and password backups from this device. Funds may become inaccessible without a complete backup. Open wallet will create a new wallet.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Delete wallet', style: 'destructive', onPress: () => {
@@ -144,11 +145,9 @@ export function WalletScreen({ wallet }: { wallet: DemoWalletService }) {
           enabled={state.ready && !walletBusy}
           onRefresh={() => { void wallet.refresh(); }} />}
       >
-        <Text style={styles.title}>{state.protocol === 'RGB_L1' ? 'RGB Lib' : 'Wallet'}</Text>
+        <Text style={styles.title}>RGB Lib</Text>
         <Text style={styles.subtitle}>
-          {state.protocol === 'RGB_L1'
-            ? 'On-chain RGB wallet · RGB_L1. A separate wallet with its own keys and history.'
-            : 'Your RGB assets, invoices and connected websites.'}
+          On-chain RGB wallet · RGB_L1. Your RGB assets, invoices and connected websites.
         </Text>
         <View style={styles.card}>
           <Text style={styles.heading}>Network</Text>
@@ -170,15 +169,9 @@ export function WalletScreen({ wallet }: { wallet: DemoWalletService }) {
             ))}
           </View>
           <Text style={styles.text}>
-            {state.protocol === 'RGB_L1'
-              ? 'Use an indexer and RGB proxy compatible with rgb-lib for the selected network.'
-              : state.network === 'utexo'
-              ? 'Utexo signet uses the shared Utexo test network.'
-              : state.network === 'signet'
-              ? 'Public signet uses the public signet chain, not the Utexo signet.'
-              : state.network === 'mainnet'
-              ? 'Mainnet uses real bitcoin. Back up the wallet before you fund it.'
-              : 'Local regtest requires your own running indexer and RGB proxy. On a physical iPhone, use your computer’s LAN address instead of 127.0.0.1.'}
+            Use an indexer and RGB proxy compatible with rgb-lib for the selected network.
+            {state.network === 'mainnet' && ' Mainnet uses real bitcoin. Back up the wallet before you fund it.'}
+            {state.network === 'regtest' && ' On a physical iPhone, use your computer’s LAN address instead of 127.0.0.1.'}
           </Text>
           <Text style={styles.heading}>Wallet parameters</Text>
           <Text style={styles.text}>{state.initializationDetails
@@ -222,14 +215,12 @@ export function WalletScreen({ wallet }: { wallet: DemoWalletService }) {
                 : 'Balances have not loaded yet.'}</Text>
             </>
           )}
-          {wallet.profile.deleteSaved && (
-            <Button
-              title={deleting ? 'Deleting…' : 'Delete wallet'}
-              destructive
-              disabled={walletBusy || pairing || !state.networkLoaded}
-              onPress={confirmDelete}
-            />
-          )}
+          <Button
+            title={deleting ? 'Deleting…' : 'Delete wallet'}
+            destructive
+            disabled={walletBusy || pairing || !state.networkLoaded}
+            onPress={confirmDelete}
+          />
         </View>
         {error || state.error ? (
           <Text accessibilityRole="alert" selectable style={styles.error}>{error || state.error}</Text>
@@ -248,7 +239,7 @@ export function WalletScreen({ wallet }: { wallet: DemoWalletService }) {
           <Text style={styles.heading}>Connect to website</Text>
           <Text style={styles.text}>
             Scan a website’s QR here or paste its wc:… connection URI.
-            The website must support {state.protocol} on {state.network}.
+            The website must support RGB_L1 on {state.network}.
           </Text>
           <Text style={styles.text}>
             On iOS Simulator, paste the connection URI or use the Open Demo Wallet link.

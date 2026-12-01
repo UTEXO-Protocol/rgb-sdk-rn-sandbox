@@ -2,11 +2,13 @@ import {
   CallbackRgbLibRnKeyProvider,
   generateKeys,
   RgbLibRn,
+  restoreBackupFromFile,
   DEFAULT_EVM_MINT_LOCK_BLOCKS,
   type RgbLibRnMintLockBlocks,
   type RgbLibRnUnlockParams,
 } from '@utexo/rgb-sdk-rn';
 import { UTEXOWallet } from '@utexo/rgb-sdk';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as SecureStore from 'expo-secure-store';
 import type { RgbLibUtexoWallet } from './wallets';
@@ -27,6 +29,7 @@ function rgbLibEnv(network: DemoWalletNetwork) {
         proxyEndpoint: process.env.EXPO_PUBLIC_RGB_LIB_UTEXO_PROXY_ENDPOINT,
         evmJson: process.env.EXPO_PUBLIC_RGB_LIB_UTEXO_EVM_RPC_URLS,
         lockJson: process.env.EXPO_PUBLIC_RGB_LIB_UTEXO_EVM_MINT_LOCK_BLOCKS,
+        vssUrl: process.env.EXPO_PUBLIC_RGB_LIB_UTEXO_VSS_URL,
       };
     case 'signet':
       return {
@@ -34,6 +37,7 @@ function rgbLibEnv(network: DemoWalletNetwork) {
         proxyEndpoint: process.env.EXPO_PUBLIC_RGB_LIB_SIGNET_PROXY_ENDPOINT?.trim() || PUBLIC_SIGNET_PROXY_ENDPOINT,
         evmJson: process.env.EXPO_PUBLIC_RGB_LIB_SIGNET_EVM_RPC_URLS,
         lockJson: process.env.EXPO_PUBLIC_RGB_LIB_SIGNET_EVM_MINT_LOCK_BLOCKS,
+        vssUrl: process.env.EXPO_PUBLIC_RGB_LIB_SIGNET_VSS_URL,
       };
     case 'mainnet':
       return {
@@ -41,6 +45,7 @@ function rgbLibEnv(network: DemoWalletNetwork) {
         proxyEndpoint: process.env.EXPO_PUBLIC_RGB_LIB_MAINNET_PROXY_ENDPOINT?.trim() || MAINNET_PROXY_ENDPOINT,
         evmJson: process.env.EXPO_PUBLIC_RGB_LIB_MAINNET_EVM_RPC_URLS,
         lockJson: process.env.EXPO_PUBLIC_RGB_LIB_MAINNET_EVM_MINT_LOCK_BLOCKS,
+        vssUrl: process.env.EXPO_PUBLIC_RGB_LIB_MAINNET_VSS_URL,
       };
     case 'regtest':
       return {
@@ -48,11 +53,11 @@ function rgbLibEnv(network: DemoWalletNetwork) {
         proxyEndpoint: process.env.EXPO_PUBLIC_RGB_LIB_REGTEST_PROXY_ENDPOINT,
         evmJson: process.env.EXPO_PUBLIC_RGB_LIB_REGTEST_EVM_RPC_URLS,
         lockJson: process.env.EXPO_PUBLIC_RGB_LIB_REGTEST_EVM_MINT_LOCK_BLOCKS,
+        vssUrl: process.env.EXPO_PUBLIC_RGB_LIB_REGTEST_VSS_URL,
       };
   }
 }
 
-/** No implicit reuse of an RLN deployment: the two releases need compatible proxies. */
 export function buildRgbLibConfig(network: DemoWalletNetwork) {
   const env = rgbLibEnv(network);
   const indexerUrl = env.indexerUrl?.trim();
@@ -67,6 +72,11 @@ export function buildRgbLibConfig(network: DemoWalletNetwork) {
   }
   if (!/^(rpcs?|https?):\/\//.test(proxyEndpoint)) {
     throw new Error(`${prefix}_PROXY_ENDPOINT needs rpc://, rpcs://, http:// or https://.`);
+  }
+  // Optional: without it the SDK uses the UTEXO server, and no server on regtest.
+  const vssUrl = env.vssUrl?.trim() || undefined;
+  if (vssUrl && !/^https?:\/\//.test(vssUrl)) {
+    throw new Error(`${prefix}_VSS_URL needs http:// or https://.`);
   }
   let evmRpcUrls: Record<string, string> | undefined;
   if (evmJson) {
@@ -107,13 +117,24 @@ export function buildRgbLibConfig(network: DemoWalletNetwork) {
   return {
     network,
     allowRecklessSchemas,
+    vssUrl,
     unlockParams: { indexerUrl, proxyEndpoint, evmRpcUrls, evmMintLockBlocks } satisfies RgbLibRnUnlockParams,
   };
 }
 
-function storageDirectory(network: DemoWalletNetwork) {
+/** Holds the wallet directory and the password backups; deleted as a whole. */
+function walletRoot(network: DemoWalletNetwork) {
   if (!FileSystem.documentDirectory) throw new Error('Native storage is unavailable');
-  return `${FileSystem.documentDirectory}wallet-connect-v1/RGB_L1/${network}/default/taproot`;
+  return `${FileSystem.documentDirectory}wallet-connect-v1/RGB_L1/${network}/default`;
+}
+
+const nativePath = (uri: string) => uri.replace(/^file:\/\//, '');
+
+const directoryKey = (network: DemoWalletNetwork) => `${credentialsKey(network)}-directory`;
+
+/** `taproot`, or the directory that the last password restore switched to. */
+async function storageDirectory(network: DemoWalletNetwork) {
+  return `${walletRoot(network)}/${(await AsyncStorage.getItem(directoryKey(network))) ?? 'taproot'}`;
 }
 
 function credentialsKey(network: DemoWalletNetwork) {
@@ -121,7 +142,7 @@ function credentialsKey(network: DemoWalletNetwork) {
 }
 
 export function describeRgbLibConfiguration(network: DemoWalletNetwork) {
-  const { unlockParams } = buildRgbLibConfig(network);
+  const { unlockParams, vssUrl } = buildRgbLibConfig(network);
   return [
     'Protocol: RGB_L1 · rgb-lib',
     `Network: ${network}`,
@@ -133,40 +154,165 @@ export function describeRgbLibConfiguration(network: DemoWalletNetwork) {
     }).join(', ') || 'Not configured'}`,
     `Schemas: ${network !== 'mainnet' || buildRgbLibConfig(network).allowRecklessSchemas ? 'all (NIA, UDA, CFA, IFA, BFA)' : 'NIA, UDA, CFA (set EXPO_PUBLIC_RGB_LIB_MAINNET_ALLOW_RECKLESS_SCHEMAS=true for IFA and BFA)'}`,
     'Witness: taproot',
-    `Storage: ${storageDirectory(network).replace(/^file:\/\//, '')}`,
+    `Cloud backup (VSS): ${vssUrl ?? (network === 'regtest' ? 'Off (set EXPO_PUBLIC_RGB_LIB_REGTEST_VSS_URL)' : 'UTEXO server')}`,
+    `Storage: ${nativePath(walletRoot(network))}`,
   ].join('\n');
 }
 
-// A failed native cleanup still owns the directory; retain it until cleanup succeeds.
-const pendingCleanup = new Map<DemoWalletNetwork, RgbLibUtexoWallet>();
+/**
+ * A failed native cleanup still owns the directory; retain it until cleanup succeeds.
+ * `discard` is a failed restore's directory, deleted once its wallet has closed.
+ */
+type PendingCleanup = { wallet: RgbLibUtexoWallet; directory?: string; discard?: boolean };
+const pendingCleanup = new Map<DemoWalletNetwork, PendingCleanup>();
 
 async function closePendingWallet(network: DemoWalletNetwork) {
   const pending = pendingCleanup.get(network);
   if (pending) {
-    await pending.dispose();
+    await pending.wallet.dispose();
     pendingCleanup.delete(network);
+    if (pending.discard && pending.directory) await deleteUnused(pending.directory);
   }
+}
+
+/** Nothing opens this directory any more; Delete wallet removes it if this fails. */
+async function deleteUnused(directory: string) {
+  await FileSystem.deleteAsync(directory, { idempotent: true }).catch(() => undefined);
 }
 
 /** The service must close its active/cached handle before deleting saved data. */
 export async function deleteSavedRgbLibWallet(network: DemoWalletNetwork) {
-  const directory = storageDirectory(network);
+  const directory = walletRoot(network);
   const key = credentialsKey(network);
   await closePendingWallet(network);
   // A crash or partial deletion must not reopen incomplete RGB state, or create
   // a wallet with old keys. Keep this marker until both data and keys are gone.
   await SecureStore.setItemAsync(`${key}-deleting`, '1');
   await FileSystem.deleteAsync(directory, { idempotent: true });
+  await AsyncStorage.removeItem(directoryKey(network));
   await SecureStore.deleteItemAsync(key);
   await SecureStore.deleteItemAsync(`${key}-deleting`);
 }
 
-export async function openSavedRgbLibWallet(network: DemoWalletNetwork, stoppedWallet?: RgbLibUtexoWallet) {
-  const key = credentialsKey(network);
-  if (await SecureStore.getItemAsync(`${key}-deleting`)) {
+async function assertNotDeleting(network: DemoWalletNetwork) {
+  if (await SecureStore.getItemAsync(`${credentialsKey(network)}-deleting`)) {
     throw new Error('Wallet deletion is incomplete. Retry Delete wallet before opening a new wallet.');
   }
+}
+
+/** The facade over a new engine on `directory`; not opened yet. */
+function createRgbLibWallet(network: DemoWalletNetwork, directory: string): RgbLibUtexoWallet {
   const config = buildRgbLibConfig(network);
+  // Same storage directory, keys and params as @utexo/rgb-sdk-rn beta.40:
+  // wallets created by the earlier demo open unchanged.
+  const engine = new RgbLibRn(
+    {
+      network,
+      storageDirPath: nativePath(directory),
+      witnessVersion: 'taproot',
+      reuseAddresses: true,
+      allowRecklessSchemas: config.allowRecklessSchemas,
+      ...(config.vssUrl ? { vssUrl: config.vssUrl } : {}),
+      // Endpoints given once. rgb-lib connects (goOnline) lazily with them on
+      // the first online operation, once per session.
+      ...config.unlockParams,
+    },
+    new CallbackRgbLibRnKeyProvider(async () => {
+      const mnemonic = await SecureStore.getItemAsync(credentialsKey(network));
+      if (!mnemonic) throw new Error('The saved RGB Lib wallet keys are unavailable.');
+      return mnemonic;
+    }),
+  );
+  return new UTEXOWallet({ engine });
+}
+
+/** Open a wallet offline for `work` only. A failed close is retried by the next open. */
+async function withOfflineWallet(
+  network: DemoWalletNetwork,
+  directory: string,
+  work: (wallet: RgbLibUtexoWallet) => Promise<void> = async () => {},
+) {
+  await closePendingWallet(network);
+  const wallet = createRgbLibWallet(network, directory);
+  pendingCleanup.set(network, { wallet, directory });
+  try {
+    await wallet.init();
+    await work(wallet);
+  } finally {
+    await closePendingWallet(network);
+  }
+}
+
+/**
+ * Replace the local state with the cloud backup of the saved keys. The service
+ * must close its wallet first: restoreFromVss() runs only before the wallet
+ * connects. On failure the SDK keeps the current state.
+ */
+export async function restoreRgbLibFromCloud(network: DemoWalletNetwork) {
+  await assertNotDeleting(network);
+  await withOfflineWallet(network, await storageDirectory(network), (wallet) =>
+    wallet.restoreFromVss({ overwrite: true }));
+}
+
+const BACKUP_FILE = /^(\d+)\.rgb-backup$/;
+
+/** The newest password backup on this device. */
+export async function latestRgbLibBackup(network: DemoWalletNetwork) {
+  const directory = `${walletRoot(network)}/backups`;
+  if (!(await FileSystem.getInfoAsync(directory)).exists) return null;
+  const times = (await FileSystem.readDirectoryAsync(directory))
+    .map((name) => Number(BACKUP_FILE.exec(name)?.[1]))
+    .filter((time) => time > 0);
+  if (!times.length) return null;
+  const savedAt = Math.max(...times);
+  return { savedAt, uri: `${directory}/${savedAt}.rgb-backup` };
+}
+
+/** Write a password backup. It gets its final name only once it is complete. */
+export async function saveRgbLibBackup(network: DemoWalletNetwork, wallet: RgbLibUtexoWallet, password: string) {
+  const directory = `${walletRoot(network)}/backups`;
+  const partial = `${directory}/partial`;
+  await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
+  await FileSystem.deleteAsync(partial, { idempotent: true });
+  await wallet.exportBackupToFile({ filePath: nativePath(partial), password });
+  await FileSystem.moveAsync({ from: partial, to: `${directory}/${Date.now()}.rgb-backup` });
+}
+
+/**
+ * Restore the newest password backup. The service must close its wallet first.
+ * restoreBackupFromFile() needs an empty directory, so the backup goes to a new
+ * one, and the wallet switches to it only after it opened there with the saved
+ * keys. Until then the current wallet stays, also when the app is killed.
+ */
+export async function restoreRgbLibFromFile(network: DemoWalletNetwork, password: string) {
+  await assertNotDeleting(network);
+  const backup = await latestRgbLibBackup(network);
+  if (!backup) throw new Error('There is no password backup on this device.');
+  const previous = await storageDirectory(network);
+  const name = `restored-${Date.now()}`;
+  const directory = `${walletRoot(network)}/${name}`;
+  try {
+    await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
+    await restoreBackupFromFile({
+      filePath: nativePath(backup.uri), password, dataDir: nativePath(directory),
+    });
+    await withOfflineWallet(network, directory);
+  } catch (error) {
+    // If the wallet did not close, it still uses the directory: delete it after the close.
+    const pending = pendingCleanup.get(network);
+    if (pending?.directory === directory) pending.discard = true;
+    else await deleteUnused(directory);
+    throw error;
+  }
+  await AsyncStorage.setItem(directoryKey(network), name);
+  await deleteUnused(previous);
+}
+
+export async function openSavedRgbLibWallet(network: DemoWalletNetwork, stoppedWallet?: RgbLibUtexoWallet) {
+  const key = credentialsKey(network);
+  await assertNotDeleting(network);
+  // Validate the configuration before keys or a directory are created.
+  buildRgbLibConfig(network);
   await closePendingWallet(network);
   let wallet = stoppedWallet;
   if (!wallet) {
@@ -175,28 +321,9 @@ export async function openSavedRgbLibWallet(network: DemoWalletNetwork, stoppedW
       // Persist before native state is created, including on a failed first open.
       await SecureStore.setItemAsync(key, mnemonic);
     }
-    const directory = storageDirectory(network);
+    const directory = await storageDirectory(network);
     await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
-    // Same storage directory, keys and params as @utexo/rgb-sdk-rn beta.40:
-    // wallets created by the earlier demo open unchanged.
-    const engine = new RgbLibRn(
-      {
-        network,
-        storageDirPath: directory.replace(/^file:\/\//, ''),
-        witnessVersion: 'taproot',
-        reuseAddresses: true,
-        allowRecklessSchemas: config.allowRecklessSchemas,
-        // Endpoints given once. rgb-lib connects (goOnline) lazily with them on
-        // the first online operation, once per session.
-        ...config.unlockParams,
-      },
-      new CallbackRgbLibRnKeyProvider(async () => {
-        const mnemonic = await SecureStore.getItemAsync(key);
-        if (!mnemonic) throw new Error('The saved RGB Lib wallet keys are unavailable.');
-        return mnemonic;
-      }),
-    );
-    wallet = new UTEXOWallet({ engine });
+    wallet = createRgbLibWallet(network, directory);
   }
   try {
     // No explicit connect: the first online read (balances) runs goOnline.
@@ -209,7 +336,7 @@ export async function openSavedRgbLibWallet(network: DemoWalletNetwork, stoppedW
       account: `rgb:${network}:RGB-L1-${identity.id}`,
     };
   } catch (error) {
-    pendingCleanup.set(network, wallet);
+    pendingCleanup.set(network, { wallet });
     try {
       await wallet.dispose();
       pendingCleanup.delete(network);
