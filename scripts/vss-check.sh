@@ -3,14 +3,14 @@
 # sigs-auth (--features sigs), as used by rgb-lightning-node.
 #
 # Usage: ./vss-check.sh [base-url]
-#        ./vss-check.sh https://vss-server.utexo.com/vss     (default)
+#        ./vss-check.sh https://dev.vss-server.mint.utexo.com/vss     (default)
 #        ./vss-check.sh http://127.0.0.1:8181/vss
 #
 # Needs only python3 + curl. It generates a throwaway keypair, so it reads a
 # store_id that has never existed. Read-only: no data is ever written.
 set -u
 
-BASE="${1:-https://vss-server.utexo.com/vss}"
+BASE="${1:-https://dev.vss-server.mint.utexo.com/vss}"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 
 python3 - "$TMP" <<'PY'

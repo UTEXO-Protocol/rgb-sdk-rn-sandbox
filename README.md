@@ -55,8 +55,8 @@ Expo Go cannot load the native module. After an SDK update, run
 `npm run ios:pod-install` and build the app again.
 
 Cloud backup (the **Backup** tab and scenarios L7–L9) needs
-`@utexo/rgb-sdk-rn@1.0.0-beta.44` (native bridge version 10), which
-`package.json` installs.
+`@utexo/rgb-sdk-rn@1.0.0-beta.44` or newer (native bridge version 10);
+`package.json` installs beta.45.
 
 ## Configuration
 

@@ -71,7 +71,7 @@ WebRGB protocol mapping.
 
 `package.json` installs the published `@utexo/rgb-sdk@1.0.0-beta.14`
 (WebRGB 0.2), `@utexo/rgb-sdk-core@1.0.0-beta.12` and
-`@utexo/rgb-sdk-rn@1.0.0-beta.44` (VSS, native bridge version 10) from npm. After an SDK update, run `npm run ios:pod-install` and rebuild the app with `npm run ios` or `npm run android`.
+`@utexo/rgb-sdk-rn@1.0.0-beta.45` (VSS, native bridge version 10) from npm. After an SDK update, run `npm run ios:pod-install` and rebuild the app with `npm run ios` or `npm run android`.
 
 Transfer amounts come directly from the SDK as exact `amountBaseUnits` strings,
 and the demo shows them unchanged. In Activity and in WebRGB history, a partial
@@ -160,8 +160,10 @@ phone. The e2e scenarios L4 and L7–L9 cover restores into new installs with th
 same mnemonic (`e2e/README.md`).
 
 The server comes from `EXPO_PUBLIC_RGB_LIB_<UTEXO|SIGNET|MAINNET|REGTEST>_VSS_URL`,
-or the SDK default for the network. Regtest has no default, so cloud backup is
-off there without this setting. The wallet parameters show the server in use.
+or the SDK default for the network: UTEXO's dev server
+(`https://dev.vss-server.mint.utexo.com/vss`), on mainnet too, until there is a
+production one. Do not keep the only backup there. Regtest has no default, so
+cloud backup is off there without this setting. The wallet parameters show the server in use.
 
 ### Endpoints
 
@@ -169,8 +171,8 @@ Configure a deployment compatible with the pinned rgb-lib release. Utexo signet
 and regtest need explicit endpoints; public signet and mainnet have defaults:
 
 ```dotenv
-EXPO_PUBLIC_RGB_LIB_UTEXO_INDEXER_URL=https://esplora-api.utexo.com
-EXPO_PUBLIC_RGB_LIB_UTEXO_PROXY_ENDPOINT=rpcs://rgb-proxy.dev.utexo.com/json-rpc
+EXPO_PUBLIC_RGB_LIB_UTEXO_INDEXER_URL=https://dev.esplora-01.mint.utexo.com
+EXPO_PUBLIC_RGB_LIB_UTEXO_PROXY_ENDPOINT=rpcs://dev.rgb-proxy.utexo.com/json-rpc
 # BFA mint validation needs the source EVM chain's RPC:
 EXPO_PUBLIC_RGB_LIB_UTEXO_EVM_RPC_URLS={"42161":"https://arb1.arbitrum.io/rpc"}
 # Optional mint lock window (EVM blocks) per chain; the SDK default is

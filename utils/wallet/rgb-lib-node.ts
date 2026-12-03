@@ -73,7 +73,7 @@ export function buildRgbLibConfig(network: DemoWalletNetwork) {
   if (!/^(rpcs?|https?):\/\//.test(proxyEndpoint)) {
     throw new Error(`${prefix}_PROXY_ENDPOINT needs rpc://, rpcs://, http:// or https://.`);
   }
-  // Optional: without it the SDK uses the UTEXO server, and no server on regtest.
+  // Optional: without it the SDK uses UTEXO's dev server, and no server on regtest.
   const vssUrl = env.vssUrl?.trim() || undefined;
   if (vssUrl && !/^https?:\/\//.test(vssUrl)) {
     throw new Error(`${prefix}_VSS_URL needs http:// or https://.`);
@@ -154,7 +154,7 @@ export function describeRgbLibConfiguration(network: DemoWalletNetwork) {
     }).join(', ') || 'Not configured'}`,
     `Schemas: ${network !== 'mainnet' || buildRgbLibConfig(network).allowRecklessSchemas ? 'all (NIA, UDA, CFA, IFA, BFA)' : 'NIA, UDA, CFA (set EXPO_PUBLIC_RGB_LIB_MAINNET_ALLOW_RECKLESS_SCHEMAS=true for IFA and BFA)'}`,
     'Witness: taproot',
-    `Cloud backup (VSS): ${vssUrl ?? (network === 'regtest' ? 'Off (set EXPO_PUBLIC_RGB_LIB_REGTEST_VSS_URL)' : 'UTEXO server')}`,
+    `Cloud backup (VSS): ${vssUrl ?? (network === 'regtest' ? 'Off (set EXPO_PUBLIC_RGB_LIB_REGTEST_VSS_URL)' : 'UTEXO dev server')}`,
     `Storage: ${nativePath(walletRoot(network))}`,
   ].join('\n');
 }

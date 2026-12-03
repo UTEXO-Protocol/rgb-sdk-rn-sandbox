@@ -2421,10 +2421,10 @@
     "@scure/bip32" "^2.0.1"
     "@scure/bip39" "^2.0.1"
 
-"@utexo/rgb-sdk-rn@1.0.0-beta.44":
-  version "1.0.0-beta.44"
-  resolved "https://registry.npmjs.org/@utexo/rgb-sdk-rn/-/rgb-sdk-rn-1.0.0-beta.44.tgz"
-  integrity sha512-MTESKp5qnwPdNNCNv0VV9F9ozaYvfxEM9j5cYNNDoogiZEA9YHxxyLmOqdIjGs7jx1i704az/fWtfmH/WJ6tQg==
+"@utexo/rgb-sdk-rn@1.0.0-beta.45":
+  version "1.0.0-beta.45"
+  resolved "https://registry.npmjs.org/@utexo/rgb-sdk-rn/-/rgb-sdk-rn-1.0.0-beta.45.tgz"
+  integrity sha512-NYV+gon8YC+wRWKRClFy6GqUghYLZPwTLeBUsGD076ccQMx+RCAoJbK0EHLlsot0teG0tr1Y9m+kuUGgnXJ3NQ==
   dependencies:
     "@noble/ciphers" "2.0.1"
     "@noble/hashes" "2.0.1"
