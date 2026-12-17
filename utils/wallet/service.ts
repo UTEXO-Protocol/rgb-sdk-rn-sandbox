@@ -6,6 +6,7 @@ import { isDemoWalletNetwork, type DemoWalletNetwork } from '../env';
 import { createDemoRgbProvider } from './provider';
 import { approvalText } from './approval';
 import { backupErrorMessage } from './backup';
+import { walletErrorMessage } from './errors';
 import { canCancelInvoice, MIN_INVOICE_DURATION_MINUTES } from './invoice';
 import { WalletConnection } from './connection';
 import { rgbLibProfile, type WalletProfile } from './profiles';
@@ -13,8 +14,7 @@ import { createBurnStore } from './storage';
 import { assertBurnBalance, formatBurnAmount, payoutChainLabel, prepareLocalBurn, type LocalBurnInput } from './burn';
 import type { DemoWalletState, InvoiceKind, WalletAsset } from './types';
 
-const messageOf = (error: unknown) =>
-  error instanceof Error ? error.message : 'Wallet operation failed';
+const messageOf = (error: unknown) => walletErrorMessage(error);
 
 export class DemoWalletService {
   constructor(readonly profile: WalletProfile) {}

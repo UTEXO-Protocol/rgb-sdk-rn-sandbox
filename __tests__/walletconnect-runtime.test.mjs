@@ -6,6 +6,7 @@ import {
   WebRgbError,
 } from '@utexo/rgb-sdk/webrgb';
 import { RGB_WALLETCONNECT_METHODS } from '@utexo/webrgb-walletconnect';
+import { findWalletSettingMismatch } from '@utexo/rgb-sdk-core';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
@@ -60,6 +61,7 @@ function fixture(init, modules = {}, env = {}) {
     setTimeout, clearTimeout, Error,
     require: (name) => {
       if (Object.hasOwn(modules, name)) return modules[name];
+      if (name === '@utexo/rgb-sdk-core') return { findWalletSettingMismatch };
       if (name === '@utexo/rgb-sdk/webrgb') return { BurnOperations, normalizeBurnRecord, WebRgbError, WEBRGB_READ_METHODS: ['enable', 'getInfo'], WEBRGB_WALLET_METHODS: [], burnDestinationReason, normalizeBurnDestination };
       // Tests describe one mock wallet under 'mock-sdk'; build the engine package
       // and the facade from it.
@@ -1218,6 +1220,34 @@ test('RGB Lib retains a failed cleanup handle and closes it before opening anoth
   assert.equal(native.nodes.length, 2);
 });
 
+
+test('RGB Lib opens with the stored address reuse and explains a setting mismatch', async () => {
+  let mismatch = true;
+  const { load, native } = nativeWalletFixture(undefined, {
+    rgbInit: () => {
+      if (!mismatch) return;
+      // The engine wraps the refused open; the mismatch stays in the cause chain.
+      const cause = Object.assign(new Error('WalletSettingMismatch'), {
+        code: 'WALLET_SETTING_MISMATCH', operation: 'init', protocol: 'RGB_L1',
+        setting: 'reuseAddresses', expected: 'false', provided: 'true',
+      });
+      throw Object.assign(new Error('Could not open the wallet', { cause }), { code: 'NATIVE_ERROR' });
+    },
+  });
+  const rgb = load();
+  await rgb.start();
+  assert.equal(rgb.snapshot().ready, false);
+  assert.match(rgb.snapshot().error, /Wallet setting mismatch: the saved wallet has reuseAddresses = false, but it was opened with true/);
+  // The demo passes no address reuse setting: the engine adopts the stored one.
+  assert.ok(native.nodes.length > 0);
+  for (const params of native.nodes) {
+    assert.equal('reuseAddresses' in params, false);
+    assert.equal('reuseColoredAddresses' in params, false);
+  }
+  mismatch = false;
+  await rgb.start();
+  assert.equal(rgb.snapshot().ready, true, rgb.snapshot().error);
+});
 
 test('RGB Lib requires explicit per-network endpoints and chain IDs', () => {
   // Names without RGB_LIB must not be read.

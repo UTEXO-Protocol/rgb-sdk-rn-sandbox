@@ -204,13 +204,15 @@ async function assertNotDeleting(network: DemoWalletNetwork) {
 function createRgbLibWallet(network: DemoWalletNetwork, directory: string): RgbLibUtexoWallet {
   const config = buildRgbLibConfig(network);
   // Same storage directory, keys and params as @utexo/rgb-sdk-rn beta.40:
-  // wallets created by the earlier demo open unchanged.
+  // wallets created by the earlier demo open unchanged. Address reuse is not
+  // passed: the engine adopts the value stored in the wallet or backup (a new
+  // wallet gets false). Passing it would refuse a wallet saved with the other
+  // value (WALLET_SETTING_MISMATCH).
   const engine = new RgbLibRn(
     {
       network,
       storageDirPath: nativePath(directory),
       witnessVersion: 'taproot',
-      reuseAddresses: true,
       allowRecklessSchemas: config.allowRecklessSchemas,
       ...(config.vssUrl ? { vssUrl: config.vssUrl } : {}),
       // Endpoints given once. rgb-lib connects (goOnline) lazily with them on
