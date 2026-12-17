@@ -27,7 +27,8 @@ export type DemoWalletState = {
   invoice: {
     invoice: string;
     assetId?: string;
-    amount?: number;
+    /** Base units: bigint from this device, a number from a WebRGB request. */
+    amount?: number | bigint;
     expirationTimestamp?: number | null;
     batchTransferIdx?: number;
     recipientId?: string;
@@ -56,5 +57,6 @@ export type WalletAsset = {
   ticker?: string;
   schema: string;
   precision: number;
-  balance: { spendable: number; settled: number; future: number };
+  /** RGB amounts in base units (u64). */
+  balance: { spendable: bigint; settled: bigint; future: bigint };
 };

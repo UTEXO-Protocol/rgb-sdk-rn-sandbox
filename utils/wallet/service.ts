@@ -479,9 +479,9 @@ export class DemoWalletService {
       // A witness invoice receives on a new output of the sender's transaction
       // instead of a blinded UTXO of this wallet.
       const amountText = input.amount.trim();
-      const amount = amountText ? Number(amountText) : undefined;
-      if (amountText && (!/^[1-9][0-9]*$/.test(amountText) || !Number.isSafeInteger(amount)))
+      if (amountText && (!/^[1-9][0-9]*$/.test(amountText) || amountText.length > 20 || BigInt(amountText) > 18446744073709551615n))
         throw new Error('Enter a positive whole amount in base units, or leave it empty.');
+      const amount = amountText ? BigInt(amountText) : undefined;
       const minutes = Number(input.durationMinutes);
       if (
         !/^[1-9][0-9]*$/.test(input.durationMinutes) ||

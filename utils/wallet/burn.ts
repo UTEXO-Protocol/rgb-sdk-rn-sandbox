@@ -34,6 +34,8 @@ export function payoutChainLabel(chainId: string): string {
   return `EVM chain ${chainId.replace('eip155:', '')}`;
 }
 
+const U64_MAX = 18446744073709551615n;
+
 const validPrecision = (precision: number) =>
   Number.isInteger(precision) && precision >= 0 && precision <= 255;
 
@@ -46,7 +48,7 @@ export function burnBaseUnits(value: string, precision: number): string {
   if (fraction.length > precision)
     throw new Error(`This asset supports at most ${precision} decimal places.`);
   const amount = BigInt(whole + fraction.padEnd(precision, '0'));
-  if (amount <= 0n || amount > 18446744073709551615n)
+  if (amount <= 0n || amount > U64_MAX)
     throw new Error('Amount must be positive and within the supported token range.');
   return amount.toString();
 }
@@ -59,16 +61,20 @@ export function formatBurnAmount(amount: string, precision: number): string {
   return digits.slice(0, -precision) + (fraction ? `.${fraction}` : '');
 }
 
+/** A balance the SDK returned: a bigint from 0 to u64::MAX. */
+const validBalance = (balance: unknown): balance is bigint =>
+  typeof balance === 'bigint' && balance >= 0n && balance <= U64_MAX;
+
 export function burnMaxAmount(asset: WalletAsset): string | null {
   const balance = asset.balance.spendable;
-  return Number.isSafeInteger(balance) && balance >= 0 && validPrecision(asset.precision)
-    ? formatBurnAmount(String(balance), asset.precision) : null;
+  return validBalance(balance) && validPrecision(asset.precision)
+    ? formatBurnAmount(balance.toString(), asset.precision) : null;
 }
 
-export function assertBurnBalance(amount: string, available: number | undefined): void {
-  if (typeof available !== 'number' || !Number.isSafeInteger(available) || available < 0)
+export function assertBurnBalance(amount: string, available: bigint | undefined): void {
+  if (!validBalance(available))
     throw new Error('The wallet returned an unsupported available balance. Refresh before burning.');
-  if (BigInt(amount) > BigInt(available))
+  if (BigInt(amount) > available)
     throw new Error('Amount exceeds the available asset balance.');
 }
 
