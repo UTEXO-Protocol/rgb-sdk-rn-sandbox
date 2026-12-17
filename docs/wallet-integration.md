@@ -73,8 +73,21 @@ WebRGB protocol mapping.
 (WebRGB 0.2), `@utexo/rgb-sdk-core@1.0.0-beta.12` and
 `@utexo/rgb-sdk-rn@1.0.0-beta.45` (VSS, native bridge version 10) from npm. After an SDK update, run `npm run ios:pod-install` and rebuild the app with `npm run ios` or `npm run android`.
 
-Transfer amounts come directly from the SDK as exact `amountBaseUnits` strings,
-and the demo shows them unchanged. In Activity and in WebRGB history, a partial
+The app code follows engine contract 2 (rgb-lib 0.3.0-beta.8), which needs
+`@utexo/rgb-sdk-core@1.0.0-beta.13`, `@utexo/rgb-sdk-rn@1.0.0-beta.46` and the
+next `@utexo/rgb-sdk`. Until they are published, `package.json` keeps the
+versions above. The native module changed, so rebuild the app after installing them.
+
+The wallet opens without an address reuse setting: the engine uses the one
+saved in the wallet or backup, and a new wallet gets `false`. If a wallet is
+ever opened with a different setting, the SDK refuses it with
+`WALLET_SETTING_MISMATCH` and changes nothing; the app shows the setting, the
+saved value and the value it was opened with.
+
+RGB amounts and balances come from the SDK as exact `bigint` values (up to
+u64::MAX), and the demo shows them unchanged. Invoice amounts are entered in
+base units and passed to the SDK as `bigint`. WebRGB still sends a website
+numbers and exact `amountBaseUnits` strings; the SDK provider converts them. In Activity and in WebRGB history, a partial
 send or burn shows the amount sent or burned, and each transfer of an inflation
 of several amounts shows its own amount. `@utexo/rgb-sdk-rn` up to
 `1.0.0-beta.43` showed the change or the total instead. A test in
