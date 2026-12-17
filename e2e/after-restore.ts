@@ -24,15 +24,15 @@ import {
   type RgbLibScenarioContext,
 } from './rgb-lib-harness';
 
-const IFA_ISSUED = 1_000;
-const IFA_BURNED = 120;
-const INFLATIONS = [70, 30];
-const SENT = 100;
+const IFA_ISSUED = 1_000n;
+const IFA_BURNED = 120n;
+const INFLATIONS = [70n, 30n];
+const SENT = 100n;
 /** The peer pays these back. Each amount is different, so a mix-up shows. */
-const OLD_BLIND = 7;
-const OLD_WITNESS = 5;
-const NEW_BLIND = 3;
-const NEW_WITNESS = 2;
+const OLD_BLIND = 7n;
+const OLD_WITNESS = 5n;
+const NEW_BLIND = 3n;
+const NEW_WITNESS = 2n;
 const WITNESS_SATS = 1_000;
 const SENT_SATS = 5_000;
 
@@ -56,12 +56,14 @@ async function addUtxos(wallet: RgbLibRn, num: number): Promise<number> {
   return created;
 }
 
-/** JSON with sorted keys: the native bridge returns object keys in any order. */
+/** JSON with sorted keys (the native bridge returns object keys in any order); bigint amounts as decimal strings. */
 function sortedJson(value: unknown): string {
   return JSON.stringify(value, (_key, v) =>
-    v && typeof v === 'object' && !Array.isArray(v)
-      ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1)))
-      : v);
+    typeof v === 'bigint'
+      ? v.toString()
+      : v && typeof v === 'object' && !Array.isArray(v)
+        ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1)))
+        : v);
 }
 
 /** Before the backup: issue an IFA asset and create two invoices that nobody has paid yet. */
@@ -77,7 +79,7 @@ export async function prepareRestoreCheck(
       name: 'Restore check',
       precision: 0,
       amounts: [IFA_ISSUED],
-      inflationAmounts: [INFLATIONS.reduce((sum, amount) => sum + amount, 0)],
+      inflationAmounts: [INFLATIONS.reduce((sum, amount) => sum + amount, 0n)],
       rejectListUrl: null,
     });
     const blind = await wallet.blindReceive({ assetId: niaAssetId, amount: OLD_BLIND });
@@ -125,8 +127,8 @@ export async function checkWalletAfterRestore(
     return { txid };
   }, (r) => r);
 
-  let received = 0;
-  const payBack = async (to: Receive, kind: 'ReceiveBlind' | 'ReceiveWitness', amount: number) => {
+  let received = 0n;
+  const payBack = async (to: Receive, kind: 'ReceiveBlind' | 'ReceiveWitness', amount: bigint) => {
     const { txid } = await peer.onchainSend({
       invoice: to.invoice,
       assetId: niaAssetId,
@@ -174,7 +176,7 @@ export async function checkWalletAfterRestore(
 
   await step('after the restore: an inflation with two amounts', async () => {
     const { txid } = await wallet.inflate({ assetId: ifaAssetId, inflationAmounts: INFLATIONS, feeRate: FEE_RATE });
-    const inflated = INFLATIONS.reduce((sum, amount) => sum + amount, 0);
+    const inflated = INFLATIONS.reduce((sum, amount) => sum + amount, 0n);
     await settle('inflation after the restore', [wallet], async () =>
       (await settledBalance(wallet, ifaAssetId)) === IFA_ISSUED - IFA_BURNED + inflated);
     await expectInflation(wallet, ifaAssetId, txid, INFLATIONS);
@@ -184,7 +186,7 @@ export async function checkWalletAfterRestore(
   await step('after the restore: new UTXOs, an issue and sendBtc', async () => {
     const created = await addUtxos(wallet, 2);
     const { assetId } = await wallet.issueAssetNia({ ticker: 'RSTNEW', name: 'Issued after', amounts: [42], precision: 0 });
-    assertEq(await settledBalance(wallet, assetId), 42, 'balance of the new asset');
+    assertEq(await settledBalance(wallet, assetId), 42n, 'balance of the new asset');
     const target = (await peer.getBtcBalance()).vanilla.settled + SENT_SATS;
     const txid = await wallet.sendBtc({ address: await peer.getAddress(), amount: SENT_SATS, feeRate: FEE_RATE });
     await mine(1);

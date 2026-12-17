@@ -15,7 +15,7 @@ import {
 } from '@utexo/rgb-sdk-rn';
 import { UTEXOWallet } from '@utexo/rgb-sdk';
 
-import { assert, assertEq, waitFor } from '../harness';
+import { assert, assertEq, jsonText, waitFor } from '../harness';
 import {
   FEE_RATE,
   expectInflation,
@@ -31,17 +31,17 @@ import {
   type RgbLibScenarioContext,
 } from '../rgb-lib-harness';
 
-const ISSUED = 5_000;
-const INFLATIONS = [200, 100];
-const INFLATED = 300;
-const DECLINED_BURN = 700;
-const BURNED = 1_200;
-const SENT = 400;
+const ISSUED = 5_000n;
+const INFLATIONS = [200n, 100n];
+const INFLATED = 300n;
+const DECLINED_BURN = 700n;
+const BURNED = 1_200n;
+const SENT = 400n;
 const SENT_SATS = 20_000;
 
 /** Equal by value; `assertEq` compares objects by reference. */
 const assertSame = (actual: unknown, expected: unknown, label: string) =>
-  assertEq(JSON.stringify(actual), JSON.stringify(expected), label);
+  assertEq(jsonText(actual), jsonText(expected), label);
 
 export async function scenarioL5(ctx: RgbLibScenarioContext): Promise<void> {
   const { step } = ctx;
@@ -84,7 +84,7 @@ export async function scenarioL5(ctx: RgbLibScenarioContext): Promise<void> {
       rejectListUrl: null,
     }), (a) => ({ assetId: a.assetId }));
     const assetId = asset.assetId;
-    const burnParams = (amount: number) => ({
+    const burnParams = (amount: bigint) => ({
       assetId,
       amount: String(amount),
       burnRecipient: 'ab'.repeat(32),
@@ -186,8 +186,9 @@ export async function scenarioL5(ctx: RgbLibScenarioContext): Promise<void> {
 
     await step('onchainSendBegin and End, repeated', async () => {
       const receive = await receiver.blindReceive({ amount: SENT });
-      const unsigned = await flows.onchainSendBegin({ invoice: receive.invoice, assetId, feeRate: FEE_RATE });
-      const signed = await psbt.signPsbt(unsigned);
+      const begun = await flows.onchainSendBegin({ invoice: receive.invoice, assetId, feeRate: FEE_RATE });
+      assert(Number.isSafeInteger(begun.batchTransferIdx) && begun.batchTransferIdx >= 0, 'onchainSendBegin must return its batch transfer');
+      const signed = await psbt.signPsbt(begun.psbt);
       const first = await flows.onchainSendEnd({ signedPsbt: signed });
       const status = (await wallet.listTransfers(assetId)).find((t) => t.txid === first.txid)?.status;
       assertSame(await flows.onchainSendEnd({ signedPsbt: signed }), first, `repeated onchainSendEnd (status ${status})`);
@@ -200,7 +201,7 @@ export async function scenarioL5(ctx: RgbLibScenarioContext): Promise<void> {
         (await wallet.listTransfers(assetId)).some((t) => t.txid === first.txid && t.status === 'Settled')
       );
       await expectTransfer(wallet, assetId, { txid: first.txid }, 'Send', SENT);
-      return { ...first, statusAfterEnd: status };
+      return { ...first, batchTransferIdx: begun.batchTransferIdx, statusAfterEnd: status };
     }, (r) => r);
 
     await step('sendBtcBegin and End', async () => {

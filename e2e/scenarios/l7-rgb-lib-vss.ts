@@ -24,7 +24,7 @@ import {
   type RgbLibScenarioContext,
 } from '../rgb-lib-harness';
 
-const ISSUED = 1000;
+const ISSUED = 1000n;
 
 export async function scenarioL7(ctx: RgbLibScenarioContext): Promise<void> {
   const { step } = ctx;

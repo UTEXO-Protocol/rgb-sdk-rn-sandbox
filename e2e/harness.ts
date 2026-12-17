@@ -39,11 +39,15 @@ export function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`assertion failed: ${message}`);
 }
 
+/** JSON that keeps bigint amounts exact, as decimal strings. */
+export function jsonText(value: unknown): string | undefined {
+  return JSON.stringify(value, (_key, v) => (typeof v === 'bigint' ? v.toString() : v));
+}
+
 export function assertEq<T>(actual: T, expected: T, what: string): void {
   if (actual !== expected) {
-    throw new Error(
-      `${what}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`
-    );
+    const show = (v: unknown) => (typeof v === 'bigint' ? `${v}n` : jsonText(v));
+    throw new Error(`${what}: expected ${show(expected)}, got ${show(actual)}`);
   }
 }
 

@@ -17,9 +17,9 @@ import { BurnOperations, WebRgbProvider } from '@utexo/rgb-sdk/webrgb';
 import { assert, assertEq } from '../harness';
 import { expectTransfer, settle, settledBalance, type RgbLibScenarioContext } from '../rgb-lib-harness';
 
-const ISSUED = 10_000;
-const BLIND_AMOUNT = 1_000;
-const WITNESS_AMOUNT = 500;
+const ISSUED = 10_000n;
+const BLIND_AMOUNT = 1_000n;
+const WITNESS_AMOUNT = 500n;
 const WITNESS_SATS = 1_000;
 
 /** A WebRGB session over one wallet; getReceivedMint never prompts. */
