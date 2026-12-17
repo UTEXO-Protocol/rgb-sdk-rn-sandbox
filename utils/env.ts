@@ -13,5 +13,5 @@ export const PUBLIC_SIGNET_INDEXER_URL = 'ssl://stage.electrs-signet.mint.utexo.
 export const PUBLIC_SIGNET_PROXY_ENDPOINT = 'rpcs://sandbox.rgb-proxy.utexo.com/json-rpc';
 
 /** Mainnet endpoints, the same as the SDK defaults. */
-export const MAINNET_INDEXER_URL = 'ssl://electrs-01.utexo.com:50002';
+export const MAINNET_INDEXER_URL = 'ssl://electrum.iriswallet.com:50003';
 export const MAINNET_PROXY_ENDPOINT = 'rpcs://rgb-proxy.utexo.com/json-rpc';
