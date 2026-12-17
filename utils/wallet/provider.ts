@@ -7,7 +7,7 @@ import { MIN_INVOICE_DURATION_SECONDS } from './invoice';
 export interface DemoProviderOptions {
   context: WalletConnectWalletContext;
   burn: WebRgbOptions['burn'];
-  /** Demo policy: burn only on networks with bridge routes (see profiles.ts). */
+  /** Demo policy: burn on every network with bridge routes (see profiles.ts). */
   burnEnabled: boolean;
   confirm: WebRgbOptions['confirm'];
   run<T>(method: string, args: unknown[], action: () => Promise<T>): Promise<T>;
