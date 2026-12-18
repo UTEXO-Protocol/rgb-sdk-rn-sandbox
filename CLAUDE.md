@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Expo + Expo Router demo of an on-chain RGB wallet (RGB_L1). It uses the `@utexo/rgb-sdk` facade over the `@utexo/rgb-sdk-rn` engine. There is no Lightning (RLN) code. Do not add `@utexo/rgb-sdk-rn@1.0.0-beta.40` back for it: it registers the same `RgbLib` TurboModule and ships `RGBLib`, so it clashes with the engine.
 
-`package.json` pins the published `@utexo/rgb-sdk@1.0.0-beta.15`, `@utexo/rgb-sdk-core@1.0.0-beta.13` and `@utexo/rgb-sdk-rn@1.0.0-beta.46` (engine contract 2, rgb-lib 0.3.0-beta.8, native bridge version 12). VSS cloud backup needs `@utexo/rgb-sdk-rn` 1.0.0-beta.44 or newer; the tests check it.
+`package.json` pins `@utexo/rgb-sdk@1.0.0-beta.16`, `@utexo/rgb-sdk-core@1.0.0-beta.14` and `@utexo/rgb-sdk-rn@1.0.0-beta.47` (engine contract 2, rgb-lib 0.3.0-beta.9, native bridge version 13). IFA and BFA tickers can be `null`; IFA and BFA assets from rgb-lib 0.3.0-beta.8 cannot be read on beta.9 (`UnknownRgbSchema`, no migration). VSS cloud backup needs `@utexo/rgb-sdk-rn` 1.0.0-beta.44 or newer; the tests check it.
 
 Docs: `README.md`, `docs/wallet-integration.md` (the wallet, backups, burns, WebRGB) and `e2e/README.md`.
 

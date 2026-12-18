@@ -7,6 +7,11 @@
  * with the same signed PSBT returns the same result instead of a second
  * submission. Also covers the other begin/end pairs, and checks that each
  * burn, inflation and send shows its own amount in the history.
+ *
+ * rgb-lib 0.3.0-beta.9: the end of a failed burn rejects and broadcasts
+ * nothing (UnknownTransfer), a repeated onchainSendEnd returns the same result
+ * although rgb-lib refuses it (CannotEndTransfer), and an IFA ticker is
+ * optional (listed as null) with 1 to 16 characters.
  */
 import {
   CallbackRgbLibRnKeyProvider,
@@ -18,6 +23,7 @@ import { UTEXOWallet } from '@utexo/rgb-sdk';
 import { assert, assertEq, jsonText, waitFor } from '../harness';
 import {
   FEE_RATE,
+  expectCode,
   expectInflation,
   expectRejects,
   expectTransfer,
@@ -99,6 +105,8 @@ export async function scenarioL5(ctx: RgbLibScenarioContext): Promise<void> {
       assertEq(await wallet.failTransfers({ batchTransferIdx: begun.batchTransferIdx }), true, 'failTransfers');
       const message = await expectRejects('ending a declined burn', () => flows.burnEnd({ signedPsbt }));
       assertEq(await settledBalance(wallet, assetId), ISSUED, 'balance after a declined burn');
+      const inMempool = await bitcoinCliJson(`getmempoolentry ${begun.txid}`).then(() => true, () => false);
+      assertEq(inMempool, false, 'a declined burn must not be broadcast');
       return { batch: begun.batchTransferIdx, message };
     }, (r) => r);
 
@@ -212,6 +220,25 @@ export async function scenarioL5(ctx: RgbLibScenarioContext): Promise<void> {
       assert(/^[0-9a-f]{64}$/.test(txid), 'sendBtcEnd must return a txid');
       await mine(1);
       return { txid, fee };
+    }, (r) => r);
+
+    // ── IFA ticker (rgb-lib 0.3.0-beta.9) ──────────────────────────────────
+    await step('issueAssetIfa without a ticker lists it as null', async () => {
+      const issued = await wallet.issueAssetIfa({
+        name: 'L5 No Ticker',
+        precision: 0,
+        amounts: [10n],
+        inflationAmounts: [],
+        rejectListUrl: null,
+      });
+      assertEq(issued.ticker, null, 'issued ticker');
+      const listed = (await wallet.listAssets()).ifa.find((a) => a.assetId === issued.assetId);
+      assert(listed, 'the IFA without a ticker must be listed');
+      assertEq(listed.ticker, null, 'listed ticker');
+      const tooLong = await expectCode('INVALID_PARAMS', 'a 17-character IFA ticker', () => wallet.issueAssetIfa({
+        ticker: 'A'.repeat(17), name: 'Too long', precision: 0, amounts: [1n], inflationAmounts: [], rejectListUrl: null,
+      }));
+      return { assetId: issued.assetId, tooLong };
     }, (r) => r);
   } finally {
     await wallet.dispose().catch(() => undefined);

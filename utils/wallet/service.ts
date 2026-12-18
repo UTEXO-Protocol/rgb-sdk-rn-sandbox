@@ -385,12 +385,13 @@ export class DemoWalletService {
     const btcBalance = await wallet.getBtcBalance();
     const groups = await wallet.listAssets();
     // Each schema has its own list type; read only the fields they share.
-    type ListedAsset = Pick<WalletAsset, 'assetId' | 'name' | 'precision' | 'balance'> & { ticker?: string };
+    // IFA and BFA may have no ticker (null since rgb-lib 0.3.0-beta.9); CFA has none.
+    type ListedAsset = Pick<WalletAsset, 'assetId' | 'name' | 'precision' | 'balance'> & { ticker?: string | null };
     const assets: WalletAsset[] = Object.entries(groups).flatMap(([schema, group]) =>
       ((group ?? []) as ListedAsset[]).map((asset) => ({
         assetId: asset.assetId,
         name: asset.name,
-        ticker: 'ticker' in asset ? asset.ticker : undefined,
+        ticker: asset.ticker || undefined,
         schema: schema.toUpperCase(),
         precision: asset.precision,
         balance: asset.balance,

@@ -69,12 +69,23 @@ WebRGB argument and result types come from `@utexo/webrgb`. The SDK provider is
 imported from `@utexo/rgb-sdk/webrgb`; the app does not implement another
 WebRGB protocol mapping.
 
-`package.json` installs the published `@utexo/rgb-sdk@1.0.0-beta.15`
-(WebRGB 0.2), `@utexo/rgb-sdk-core@1.0.0-beta.13` and
-`@utexo/rgb-sdk-rn@1.0.0-beta.46` (VSS, native bridge version 12) from npm. After an SDK update, run `npm run ios:pod-install` and rebuild the app with `npm run ios` or `npm run android`.
+`package.json` installs `@utexo/rgb-sdk@1.0.0-beta.16`
+(WebRGB 0.2), `@utexo/rgb-sdk-core@1.0.0-beta.14` and
+`@utexo/rgb-sdk-rn@1.0.0-beta.47` (VSS, native bridge version 13) from npm. After an SDK update, run `npm run ios:pod-install` and rebuild the app with `npm run ios` or `npm run android`.
 
-These follow engine contract 2 (rgb-lib 0.3.0-beta.8). The native module
-changed from beta.45, so rebuild the app after installing them.
+These follow engine contract 2 (rgb-lib 0.3.0-beta.9). The native module
+changed from beta.46, so rebuild the app after installing them.
+
+**IFA and BFA from rgb-lib 0.3.0-beta.8.** rgb-lib 0.3.0-beta.9 gives IFA and
+BFA new schema ids and cannot read IFA or BFA assets issued or received on
+beta.8. Loading or refreshing such a wallet fails with `UnknownRgbSchema`, and
+the app explains it instead of showing the raw error. There is no migration.
+Before you install this version over a wallet that holds IFA or BFA, send those
+assets to a wallet that stays on beta.8, and finish or fail their pending
+transfers. NIA, CFA and UDA are not affected.
+
+An IFA or BFA asset may have no ticker (`null` in the SDK); the app shows its
+name instead.
 
 The wallet opens without an address reuse setting: the engine uses the one
 saved in the wallet or backup, and a new wallet gets `false`. If a wallet is

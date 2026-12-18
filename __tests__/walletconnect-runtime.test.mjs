@@ -292,8 +292,9 @@ function nativeWalletFixture(initError, options = {}) {
         async getBtcBalance() { return btc; }
         async createUtxos(params) { native.createdUtxos.push({ ...params }); return (await options.createUtxos?.(params)) ?? 4; }
         async listAssets() {
-          if (options.readError?.(this.network)) throw new Error('Indexer unavailable');
-          return { bfa: [{ assetId: 'rgb:test', ticker: 'TEST', name: 'Test asset', precision: options.precision ?? 0,
+          const failure = options.readError?.(this.network);
+          if (failure) throw failure instanceof Error ? failure : new Error('Indexer unavailable');
+          return { bfa: [{ assetId: 'rgb:test', ticker: 'bfaTicker' in options ? options.bfaTicker : 'TEST', name: 'Test asset', precision: options.precision ?? 0,
             balance: { spendable: BigInt(options.available?.() ?? 5), settled: 5n, future: 5n } }],
             nia: [{ assetId: 'rgb:nia', name: 'NIA test', precision: 0, balance: { spendable: 2n, settled: 2n, future: 2n } }], uda: null };
         }
@@ -381,6 +382,29 @@ test('opening loads BTC, BFA balances and newest transfers without generating in
     '3: 2:rgb:test 1:rgb:test', 'Newest first, with the unknown-asset receive');
   assert.ok(state.updatedAt > 0);
   assert.equal(native.invoices.length, 0);
+});
+
+test('an IFA or BFA asset without a ticker (null since rgb-lib 0.3.0-beta.9) shows its name', async () => {
+  const { load } = nativeWalletFixture(undefined, { bfaTicker: null });
+  const wallet = load();
+  await wallet.start();
+  const [asset] = wallet.snapshot().assets;
+  assert.equal(asset.schema, 'BFA');
+  assert.equal(asset.ticker, undefined, 'null becomes no ticker');
+  assert.equal(asset.ticker || asset.name, 'Test asset');
+});
+
+test('a beta.8 IFA or BFA asset (UnknownRgbSchema) is explained, not shown as the raw error', async () => {
+  // As rgb-sdk-rn rejects: an engine error whose cause carries the rgb-lib variant.
+  const native = Object.assign(new Error('Unknown RGB schema: urn:lnp-bp:sc:old'), { code: 'RGB_LIB_UnknownRgbSchema' });
+  const failure = Object.assign(new Error('Unknown RGB schema: urn:lnp-bp:sc:old'), { code: 'NATIVE_ERROR', cause: native });
+  const { load } = nativeWalletFixture(undefined, { readError: () => failure });
+  const wallet = load();
+  await wallet.start();
+  const { error } = wallet.snapshot();
+  assert.match(error, /IFA or BFA asset from an older version \(rgb-lib 0\.3\.0-beta\.8\)/);
+  assert.match(error, /no migration/);
+  assert.doesNotMatch(error, /urn:lnp-bp/);
 });
 
 test('refresh is single-flight and blocks invoice allocation until native refresh completes', async () => {
