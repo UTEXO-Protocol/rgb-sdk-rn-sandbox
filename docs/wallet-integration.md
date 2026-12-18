@@ -69,12 +69,42 @@ WebRGB argument and result types come from `@utexo/webrgb`. The SDK provider is
 imported from `@utexo/rgb-sdk/webrgb`; the app does not implement another
 WebRGB protocol mapping.
 
-`package.json` installs the published `@utexo/rgb-sdk@1.0.0-beta.15`
-(WebRGB 0.2), `@utexo/rgb-sdk-core@1.0.0-beta.13` and
-`@utexo/rgb-sdk-rn@1.0.0-beta.46` (VSS, native bridge version 12) from npm. After an SDK update, run `npm run ios:pod-install` and rebuild the app with `npm run ios` or `npm run android`.
+`package.json` installs `@utexo/rgb-sdk@1.0.0-beta.16`
+(WebRGB 0.2), `@utexo/rgb-sdk-core@1.0.0-beta.14` and
+`@utexo/rgb-sdk-rn@1.0.0-beta.47` (VSS, native bridge version 14) from npm. After an SDK update, run `npm run ios:pod-install` and rebuild the app with `npm run ios` or `npm run android`.
 
-These follow engine contract 2 (rgb-lib 0.3.0-beta.8). The native module
-changed from beta.45, so rebuild the app after installing them.
+These follow engine contract 2 (rgb-lib 0.3.0-beta.9). The native module
+changed from beta.46, so rebuild the app after installing them.
+
+**IFA and BFA from rgb-lib 0.3.0-beta.8.** rgb-lib 0.3.0-beta.9 gives IFA and
+BFA new schema ids, and there is no migration. NIA, CFA and UDA are not
+affected.
+
+- An invoice or an incoming transfer made by a wallet still on beta.8 for an
+  IFA or BFA asset cannot be read (`UnknownRgbSchema`). Decoding such an
+  invoice fails, and **Refresh** reports such a transfer as a failed batch,
+  again on every refresh. The app explains both instead of showing the raw
+  error: the other wallet must update. Such a receive can be cancelled only
+  after its invoice expires, and not at all once it waits for confirmations, so
+  update the wallets that exchange IFA or BFA together.
+- A website that calls WebRGB `refresh()` gets `INTERNAL_ERROR` on every call
+  while such a transfer is pending (the facade rejects on the first failed
+  transfer).
+- A burn that fails in rgb-lib without a result stays **Outcome needs review**
+  in Activity and blocks further burns; the app has no way to close it. Whether
+  a burn of a beta.8 BFA fails this way is not verified.
+- IFA or BFA assets this wallet already holds from beta.8 still open and list
+  with their balances, but rgb-lib 0.3.0-beta.9 does not support them. Before
+  you install this version over a wallet that holds IFA or BFA, send those
+  assets to a wallet that stays on beta.8, and finish or fail their pending
+  transfers.
+- Not verified yet: whether a wallet created on beta.8 can issue or receive
+  new IFA or BFA assets after the upgrade. rgb-lib imports the asset schemas
+  only into a wallet that knows fewer than five, and a beta.8 wallet already
+  knows five.
+
+An IFA or BFA asset may have no ticker (`null` in the SDK); the app shows its
+name instead.
 
 The wallet opens without an address reuse setting: the engine uses the one
 saved in the wallet or backup, and a new wallet gets `false`. If a wallet is

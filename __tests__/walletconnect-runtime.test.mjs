@@ -292,8 +292,9 @@ function nativeWalletFixture(initError, options = {}) {
         async getBtcBalance() { return btc; }
         async createUtxos(params) { native.createdUtxos.push({ ...params }); return (await options.createUtxos?.(params)) ?? 4; }
         async listAssets() {
-          if (options.readError?.(this.network)) throw new Error('Indexer unavailable');
-          return { bfa: [{ assetId: 'rgb:test', ticker: 'TEST', name: 'Test asset', precision: options.precision ?? 0,
+          const failure = options.readError?.(this.network);
+          if (failure) throw failure instanceof Error ? failure : new Error('Indexer unavailable');
+          return { bfa: [{ assetId: 'rgb:test', ticker: 'bfaTicker' in options ? options.bfaTicker : 'TEST', name: 'Test asset', precision: options.precision ?? 0,
             balance: { spendable: BigInt(options.available?.() ?? 5), settled: 5n, future: 5n } }],
             nia: [{ assetId: 'rgb:nia', name: 'NIA test', precision: 0, balance: { spendable: 2n, settled: 2n, future: 2n } }], uda: null };
         }
@@ -381,6 +382,59 @@ test('opening loads BTC, BFA balances and newest transfers without generating in
     '3: 2:rgb:test 1:rgb:test', 'Newest first, with the unknown-asset receive');
   assert.ok(state.updatedAt > 0);
   assert.equal(native.invoices.length, 0);
+});
+
+test('an IFA or BFA asset without a ticker (null since rgb-lib 0.3.0-beta.9) shows its name', async () => {
+  const { load } = nativeWalletFixture(undefined, { bfaTicker: null });
+  const wallet = load();
+  await wallet.start();
+  const [asset] = wallet.snapshot().assets;
+  assert.equal(asset.schema, 'BFA');
+  assert.equal(asset.ticker, undefined, 'null becomes no ticker');
+  assert.equal(asset.ticker || asset.name, 'Test asset');
+});
+
+test('a refresh failure from a beta.8 IFA or BFA transfer (UnknownRgbSchema) is explained', async () => {
+  // rgb-lib 0.3.0-beta.9 reports it per batch in the refresh result, it does not reject.
+  const { load } = nativeWalletFixture(undefined, {
+    refresh: () => ({ transfers: {
+      7: { failure: { name: 'RGB_LIB_UnknownRgbSchema', message: 'Unknown RGB schema: rgb:sch:old' } },
+      8: { failure: { name: 'RGB_LIB_Network', message: 'Proxy unavailable' } },
+    } }),
+  });
+  const wallet = load();
+  await wallet.start();
+  await wallet.refresh();
+  const { error } = wallet.snapshot();
+  assert.match(error, /Batch 7: this transfer uses an IFA or BFA asset from an older wallet version \(rgb-lib 0\.3\.0-beta\.8\)/);
+  assert.match(error, /Every refresh reports it again/);
+  assert.match(error, /cancel the invoice once it has expired/);
+  assert.doesNotMatch(error, /rgb:sch:old/);
+  assert.match(error, /Batch 8: RGB_LIB_Network: Proxy unavailable/, 'other failures stay as they are');
+});
+
+test('an operation that rejects with UnknownRgbSchema (e.g. a beta.8 invoice) is explained', async () => {
+  const { walletErrorMessage } = await import('../utils/wallet/errors.ts');
+  const text = /This invoice or transfer uses an IFA or BFA asset from an older wallet version/;
+  // rgb-sdk-rn: an engine error whose cause is the native rejection with the variant code.
+  const rnNative = Object.assign(new Error('Unknown RGB schema: rgb:sch:old'), { code: 'RGB_LIB_UnknownRgbSchema' });
+  assert.match(walletErrorMessage(Object.assign(new Error('x'), { code: 'NATIVE_ERROR', cause: rnNative })), text);
+  // A plain native rejection wrapped by rgb-sdk-rn (NativeRejection.rejection).
+  assert.match(walletErrorMessage(Object.assign(new Error('x'), { cause: { rejection: { code: 'RGB_LIB_UnknownRgbSchema' } } })), text);
+  // The bare variant name, as other engines name it.
+  assert.match(walletErrorMessage(Object.assign(new Error('x'), { cause: { code: 'UnknownRgbSchema' } })), text);
+  assert.equal(walletErrorMessage(Object.assign(new Error('Other'), { cause: { code: 'RGB_LIB_InvalidInvoice' } })), 'Other');
+});
+
+test('rgb-lib errors are matched by code, not message (the Android bridge gives a generic message)', async () => {
+  const { hasRgbLibVariant } = await import('../utils/wallet/errors.ts');
+  const android = Object.assign(new Error('RGB Lib operation failed'), {
+    code: 'NATIVE_ERROR',
+    cause: Object.assign(new Error('RGB Lib operation failed'), { code: 'RGB_LIB_AllocationsAlreadyAvailable' }),
+  });
+  assert.equal(hasRgbLibVariant(android, 'AllocationsAlreadyAvailable'), true);
+  assert.equal(hasRgbLibVariant(android, 'AssetNotFound'), false);
+  assert.equal(hasRgbLibVariant(new Error('AllocationsAlreadyAvailable'), 'AllocationsAlreadyAvailable'), false, 'the message alone does not count');
 });
 
 test('refresh is single-flight and blocks invoice allocation until native refresh completes', async () => {
@@ -526,16 +580,25 @@ test('a generated invoice is retained if the follow-up balance read fails', asyn
 });
 
 test('UTXO preparation explains existing allocations without silently creating an extra transaction', async () => {
-  const { load, native } = nativeWalletFixture(undefined, {
-    createUtxos: () => { throw new Error('AllocationsAlreadyAvailable'); },
-  });
-  const wallet = load();
-  await wallet.start();
-  await wallet.prepareReceive();
-  assert.deepEqual(native.createdUtxos, [{ upTo: true, num: 4, size: 1000, feeRate: 2 }]);
-  assert.equal(wallet.snapshot().error, '');
-  assert.match(wallet.snapshot().message, /Create 4 additional UTXOs/);
-  assert.equal(wallet.snapshot().prompt, null);
+  const shapes = [
+    () => new Error('AllocationsAlreadyAvailable'),
+    // Android: a generic message, the variant only in the native code.
+    () => Object.assign(new Error('RGB Lib operation failed'), {
+      cause: Object.assign(new Error('RGB Lib operation failed'), { code: 'RGB_LIB_AllocationsAlreadyAvailable' }),
+    }),
+  ];
+  for (const shape of shapes) {
+    const { load, native } = nativeWalletFixture(undefined, {
+      createUtxos: () => { throw shape(); },
+    });
+    const wallet = load();
+    await wallet.start();
+    await wallet.prepareReceive();
+    assert.deepEqual(native.createdUtxos, [{ upTo: true, num: 4, size: 1000, feeRate: 2 }]);
+    assert.equal(wallet.snapshot().error, '');
+    assert.match(wallet.snapshot().message, /Create 4 additional UTXOs/);
+    assert.equal(wallet.snapshot().prompt, null);
+  }
 });
 
 test('additional UTXOs require approval and bypass the existing allocation count exactly once', async (t) => {

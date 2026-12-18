@@ -19,6 +19,7 @@ npm run ios        # or: npm run android
 npm run test:e2e -- --platform ios                   # all scenarios, iOS simulator
 npm run test:e2e -- --platform ios --only L1,L2      # some of them
 npm run test:e2e                                     # Android emulator
+npm run test:e2e -- --platform ios --only M1         # mainnet init (internet, no regtest stack)
 ```
 
 If several simulators or emulators are running, add `--device <UDID or serial>`.
@@ -34,7 +35,7 @@ The suite opens two new wallets: `sender` and `receiver`.
 | L2 | NIA issue, `blindReceive` + `decodeRGBInvoice` + `onchainSend`, then a `witnessReceive` send; both settle with exact balances, kinds and `Settled` status, and both histories show the sent amount, not the change. Before and after the witness send, `getReceivedMint` on the real engine answers "no mint" (`undefined` natively, `null` through WebRGB, with no prompt); WebRGB refuses a foreign invoice and serves an invoice without an asset |
 | L3 | the BFA send path: payout → burn destination (route `eip155:31337`) → 32-byte hash → `BurnOperations` journal → `burn` → `getConsignment` / `getConsignmentPath`; NIA burn and invalid params are refused; the history shows the burned amount, not the change |
 | L4 | `exportBackupToFile`, wipe the wallet directory, wrong password refused, `restoreBackupFromFile` into an empty directory, same assets and balances, then the checks after a restore (below) |
-| L5 | prepare, approve, submit on `beginEnd` and `psbt`: a declined burn is failed, an approved burn reports the exact fee, a repeated end step returns the same result; the history shows the amount of the burn, the send and each of the two amounts of one inflation |
+| L5 | prepare, approve, submit on `beginEnd` and `psbt`: a declined burn is failed and its end broadcasts nothing (bitcoind has no such transaction), an approved burn reports the exact fee, a repeated end step returns the same result (a repeated `onchainSendEnd` too: rgb-lib 0.3.0-beta.9 refuses it with `CannotEndTransfer` and the SDK finds the send already submitted); an IFA issued without a ticker lists it as `null`, a lower-case ticker is accepted, a 17-character one is `INVALID_PARAMS`; the history shows the amount of the burn, the send and each of the two amounts of one inflation |
 | L6 | WebRGB 0.2 on the real engine: `getInfo` lists the 0.2 methods and `on`/`off`; `createUtxos` rounds a fractional fee rate up; `cancelReceive` (declined, cancelled, nothing left to cancel); `signPsbt` signs a bitcoin-only PSBT that `sendBtcEnd` broadcasts and refuses a PSBT that spends an RGB allocation with `UNSAFE_PSBT` before any prompt; `transferReceived` and `transferSettled` for an incoming send. Then a mainnet wallet opens offline without `allowRecklessSchemas` (IFA refused with `UNSUPPORTED_CAPABILITY`, no burn) and with it (burn available) |
 | L7 | VSS cloud backup on `VSS_URL`: VSS is off on regtest without `vssUrl` (`INVALID_CONFIG`); `getVssBackupInfo` before and after `backupToVss`, a second upload bumps the version; wipe the wallet, another mnemonic gets `VSS_BACKUP_NOT_FOUND`, a new install that has not restored cannot replace the backup (`VSS_VERSION_CONFLICT`), `restoreFromVss()` after `init()` on a new install brings back the same assets and balances, a restore once connected is `WALLET_INVALID_STATE`, local data is kept without `overwrite: true` and replaced with it, and the restored wallet can upload; then the checks after a restore (below) |
 | L8 | VSS conflicts and failures, two installs of one mnemonic. An install that is behind gets `VSS_VERSION_CONFLICT` every time, also after reopening, and changes nothing on the server or on the device; `restoreFromVss({ overwrite: true })` drops its own changes and allows uploads again. Of two uploads at once exactly one is stored. An unreachable server is `VSS_NETWORK` and the backup stays due. An upload whose response was lost is recognized after reopening, unless another install uploaded since (conflict). A damaged download is `INVALID_BACKUP` and leaves the wallet unchanged. segwit-v0 and taproot wallets have separate backups |
@@ -73,6 +74,22 @@ L7–L9 need `VSS_URL` in the fixtures (start the stack with `VSS=1`) and
 ```bash
 npm run test:e2e -- --platform ios --only L7,L8,L9
 ```
+
+## Mainnet (M1)
+
+M1 checks that a mainnet wallet initializes with the demo's own settings
+(`buildRgbLibConfig('mainnet')`, `rgbLibEngineParams`): the configuration is
+valid, `init()` opens a `mainnet` wallet, the schemas follow
+`allowRecklessSchemas`, `getAddress` gives a `bc1p` address, and the first online
+read connects (goOnline) to the mainnet indexer and RGB proxy and finds a new
+wallet empty. It spends nothing.
+
+It runs only when `--only` names it, never in the default run: it needs internet
+and contacts the mainnet servers the demo is configured with (the SDK defaults
+unless `.env.local` overrides them). It needs no regtest stack, and no fixtures
+when it runs alone. The wallet is a throwaway one (a fresh mnemonic in memory, a
+fresh directory deleted at the end); the wallet the app saves for mainnet is
+never read or changed.
 
 L3 burns an IFA asset, not a BFA one. A BFA asset is minted by the bridge from
 an EVM deposit, which the local stack does not run. rgb-lib burns IFA and BFA

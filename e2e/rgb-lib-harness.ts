@@ -13,6 +13,7 @@ import { UTEXOWallet } from '@utexo/rgb-sdk';
 import * as FileSystem from 'expo-file-system/legacy';
 import { documentDirectory } from 'expo-file-system/legacy';
 
+import { hasRgbLibVariant } from '../utils/wallet/errors';
 import { assert, assertEq, hostUrl, waitFor, type E2EFixtures } from './harness';
 
 export type RgbLibRn = UTEXOWallet<RgbLibEngine>;
@@ -198,7 +199,7 @@ export async function settledBalance(wallet: RgbLibRn, assetId: string): Promise
     const balance = await wallet.getAssetBalance(assetId);
     return balance.settled ?? 0n;
   } catch (error) {
-    if (error instanceof Error && error.message.includes('AssetNotFound')) return 0n;
+    if (hasRgbLibVariant(error, 'AssetNotFound')) return 0n;
     throw error;
   }
 }
