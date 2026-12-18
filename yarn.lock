@@ -2411,30 +2411,30 @@
     "@urql/core" "^5.1.2"
     wonka "^6.3.2"
 
-"@utexo/rgb-sdk-core@^1.0.0-beta.11", "@utexo/rgb-sdk-core@^1.0.0-beta.12", "@utexo/rgb-sdk-core@1.0.0-beta.12":
-  version "1.0.0-beta.12"
-  resolved "https://registry.npmjs.org/@utexo/rgb-sdk-core/-/rgb-sdk-core-1.0.0-beta.12.tgz"
-  integrity sha512-z8p9yKbPpwKs017t5eqbf3bh2qFUJMRGXkCfai1+J3U82RFsdzgZLE1Sgn8ojcphs9w447mxPycASozhXPFsQQ==
+"@utexo/rgb-sdk-core@^1.0.0-beta.13", "@utexo/rgb-sdk-core@1.0.0-beta.13":
+  version "1.0.0-beta.13"
+  resolved "https://registry.npmjs.org/@utexo/rgb-sdk-core/-/rgb-sdk-core-1.0.0-beta.13.tgz"
+  integrity sha512-G7XezF4N76+dQyAs1NlXAxfiXMFiCpKsW3CjtOkkMM/BblqHLJ+xIMT2/Tp6lZY0byvFMAgHeoCDnmi0TCwgGQ==
   dependencies:
     "@noble/hashes" "^2.0.1"
     "@noble/secp256k1" "3.0.0"
     "@scure/bip32" "^2.0.1"
     "@scure/bip39" "^2.0.1"
 
-"@utexo/rgb-sdk-rn@1.0.0-beta.45":
-  version "1.0.0-beta.45"
-  resolved "https://registry.npmjs.org/@utexo/rgb-sdk-rn/-/rgb-sdk-rn-1.0.0-beta.45.tgz"
-  integrity sha512-NYV+gon8YC+wRWKRClFy6GqUghYLZPwTLeBUsGD076ccQMx+RCAoJbK0EHLlsot0teG0tr1Y9m+kuUGgnXJ3NQ==
+"@utexo/rgb-sdk-rn@1.0.0-beta.46":
+  version "1.0.0-beta.46"
+  resolved "https://registry.npmjs.org/@utexo/rgb-sdk-rn/-/rgb-sdk-rn-1.0.0-beta.46.tgz"
+  integrity sha512-Frs8kaWgDiUHuyMOfhuEb3QvWwDQif/BkgkrHUH7xfZzJRkKWfPANskGgrSAMDU3xcGMYeiIMLvftOsGRiswbA==
   dependencies:
     "@noble/ciphers" "2.0.1"
     "@noble/hashes" "2.0.1"
     "@noble/secp256k1" "3.0.0"
     "@scure/bip32" "^2.0.1"
 
-"@utexo/rgb-sdk@1.0.0-beta.14":
-  version "1.0.0-beta.14"
-  resolved "https://registry.npmjs.org/@utexo/rgb-sdk/-/rgb-sdk-1.0.0-beta.14.tgz"
-  integrity sha512-9hUM6YXL2wA202bkep0mpYVVKanAR2AHHP1+eHJ97oVRkzQCc2Jo2ltS5hEPQNy2TZ0jUekqL6tLypRHv0H71Q==
+"@utexo/rgb-sdk@1.0.0-beta.15":
+  version "1.0.0-beta.15"
+  resolved "https://registry.npmjs.org/@utexo/rgb-sdk/-/rgb-sdk-1.0.0-beta.15.tgz"
+  integrity sha512-kBFbe1ShTxFdMZw39s0Tx8aor/8r1OGncZmEIxBXabtw2aNR4bsArasUj3ew/Otj1LOgxvNbDl0MYHQkxl3rSQ==
   dependencies:
     "@noble/hashes" "^2.0.1"
     "@scure/base" "^2.0.0"

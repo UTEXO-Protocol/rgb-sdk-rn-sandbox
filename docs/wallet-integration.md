@@ -69,14 +69,12 @@ WebRGB argument and result types come from `@utexo/webrgb`. The SDK provider is
 imported from `@utexo/rgb-sdk/webrgb`; the app does not implement another
 WebRGB protocol mapping.
 
-`package.json` installs the published `@utexo/rgb-sdk@1.0.0-beta.14`
-(WebRGB 0.2), `@utexo/rgb-sdk-core@1.0.0-beta.12` and
-`@utexo/rgb-sdk-rn@1.0.0-beta.45` (VSS, native bridge version 10) from npm. After an SDK update, run `npm run ios:pod-install` and rebuild the app with `npm run ios` or `npm run android`.
+`package.json` installs the published `@utexo/rgb-sdk@1.0.0-beta.15`
+(WebRGB 0.2), `@utexo/rgb-sdk-core@1.0.0-beta.13` and
+`@utexo/rgb-sdk-rn@1.0.0-beta.46` (VSS, native bridge version 12) from npm. After an SDK update, run `npm run ios:pod-install` and rebuild the app with `npm run ios` or `npm run android`.
 
-The app code follows engine contract 2 (rgb-lib 0.3.0-beta.8), which needs
-`@utexo/rgb-sdk-core@1.0.0-beta.13`, `@utexo/rgb-sdk-rn@1.0.0-beta.46` and the
-next `@utexo/rgb-sdk`. Until they are published, `package.json` keeps the
-versions above. The native module changed, so rebuild the app after installing them.
+These follow engine contract 2 (rgb-lib 0.3.0-beta.8). The native module
+changed from beta.45, so rebuild the app after installing them.
 
 The wallet opens without an address reuse setting: the engine uses the one
 saved in the wallet or backup, and a new wallet gets `false`. If a wallet is
