@@ -407,7 +407,8 @@ test('a refresh failure from a beta.8 IFA or BFA transfer (UnknownRgbSchema) is 
   await wallet.refresh();
   const { error } = wallet.snapshot();
   assert.match(error, /Batch 7: this transfer uses an IFA or BFA asset from an older wallet version \(rgb-lib 0\.3\.0-beta\.8\)/);
-  assert.match(error, /Cancel the invoice/);
+  assert.match(error, /Every refresh reports it again/);
+  assert.match(error, /cancel the invoice once it has expired/);
   assert.doesNotMatch(error, /rgb:sch:old/);
   assert.match(error, /Batch 8: RGB_LIB_Network: Proxy unavailable/, 'other failures stay as they are');
 });

@@ -54,7 +54,11 @@ export function unknownRgbSchemaMessage(error: unknown): string | undefined {
 /** One line for a transfer batch that `refresh` could not update; rgb-lib reports these per batch. */
 export function refreshFailureMessage(batchId: string, failure: { name: string; message: string }): string {
   if (isRgbLibVariant(failure.name, 'UnknownRgbSchema'))
-    return `Batch ${batchId}: this transfer ${UNKNOWN_RGB_SCHEMA_TEXT} Cancel the invoice if it should not be paid.`;
+    // rgb-lib rolls such a transfer back, so every refresh reports it again. It
+    // can be failed only once its invoice has expired, and not at all once it
+    // waits for confirmations.
+    return `Batch ${batchId}: this transfer ${UNKNOWN_RGB_SCHEMA_TEXT} ` +
+      'Every refresh reports it again. While it still waits for the sender, you can cancel the invoice once it has expired.';
   return `Batch ${batchId}: ${failure.name}: ${failure.message}`;
 }
 

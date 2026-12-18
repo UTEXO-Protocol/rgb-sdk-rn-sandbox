@@ -82,9 +82,17 @@ affected.
 
 - An invoice or an incoming transfer made by a wallet still on beta.8 for an
   IFA or BFA asset cannot be read (`UnknownRgbSchema`). Decoding such an
-  invoice fails, and **Refresh** reports such a transfer as a failed batch. The
-  app explains both instead of showing the raw error: the other wallet must
-  update.
+  invoice fails, and **Refresh** reports such a transfer as a failed batch,
+  again on every refresh. The app explains both instead of showing the raw
+  error: the other wallet must update. Such a receive can be cancelled only
+  after its invoice expires, and not at all once it waits for confirmations, so
+  update the wallets that exchange IFA or BFA together.
+- A website that calls WebRGB `refresh()` gets `INTERNAL_ERROR` on every call
+  while such a transfer is pending (the facade rejects on the first failed
+  transfer).
+- A burn that fails in rgb-lib without a result stays **Outcome needs review**
+  in Activity and blocks further burns; the app has no way to close it. Whether
+  a burn of a beta.8 BFA fails this way is not verified.
 - IFA or BFA assets this wallet already holds from beta.8 still open and list
   with their balances, but rgb-lib 0.3.0-beta.9 does not support them. Before
   you install this version over a wallet that holds IFA or BFA, send those
