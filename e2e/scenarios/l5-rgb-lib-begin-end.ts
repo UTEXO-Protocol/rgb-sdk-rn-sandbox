@@ -22,6 +22,7 @@ import {
 } from '@utexo/rgb-sdk-rn';
 import { UTEXOWallet } from '@utexo/rgb-sdk';
 
+import { hasRgbLibVariant } from '../../utils/wallet/errors';
 import { assert, assertEq, jsonText, waitFor } from '../harness';
 import {
   FEE_RATE,
@@ -194,7 +195,7 @@ export async function scenarioL5(ctx: RgbLibScenarioContext): Promise<void> {
         return { created: await createColorableUtxos(receiver, 3) };
       } catch (error) {
         // rgb-lib refuses new UTXOs while enough free ones exist: ready as is.
-        if (error instanceof Error && error.message.includes('AllocationsAlreadyAvailable')) return { created: 0 };
+        if (hasRgbLibVariant(error, 'AllocationsAlreadyAvailable')) return { created: 0 };
         throw error;
       }
     }, (r) => r);

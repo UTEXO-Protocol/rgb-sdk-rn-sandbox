@@ -6,7 +6,7 @@ import { isDemoWalletNetwork, type DemoWalletNetwork } from '../env';
 import { createDemoRgbProvider } from './provider';
 import { approvalText } from './approval';
 import { backupErrorMessage } from './backup';
-import { refreshFailureMessage, walletErrorMessage } from './errors';
+import { hasRgbLibVariant, refreshFailureMessage, walletErrorMessage } from './errors';
 import { canCancelInvoice, MIN_INVOICE_DURATION_MINUTES } from './invoice';
 import { WalletConnection } from './connection';
 import { rgbLibProfile, type WalletProfile } from './profiles';
@@ -611,7 +611,9 @@ export class DemoWalletService {
       try {
         created = await wallet.createUtxos({ upTo: mode === 'ensure', num: 4, size: 1000, feeRate: 2 });
       } catch (error) {
-        if (mode !== 'ensure' || messageOf(error) !== 'AllocationsAlreadyAvailable') throw error;
+        // The code is on the cause (both bridges); only the iOS message names it.
+        const allocated = hasRgbLibVariant(error, 'AllocationsAlreadyAvailable') || messageOf(error) === 'AllocationsAlreadyAvailable';
+        if (mode !== 'ensure' || !allocated) throw error;
         // A count of outputs with allocation slots does not ensure enough empty
         // outputs or BTC for a burn. Never silently retry with an extra transaction.
         this.set({ message: 'At least 4 UTXOs already have allocation slots. A burn may still need additional empty outputs or BTC for fees. Use Create 4 additional UTXOs in Tools.' });

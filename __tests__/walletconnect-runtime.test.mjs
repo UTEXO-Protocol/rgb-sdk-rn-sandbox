@@ -426,6 +426,17 @@ test('an operation that rejects with UnknownRgbSchema (e.g. a beta.8 invoice) is
   assert.equal(walletErrorMessage(Object.assign(new Error('Other'), { cause: { code: 'RGB_LIB_InvalidInvoice' } })), 'Other');
 });
 
+test('rgb-lib errors are matched by code, not message (the Android bridge gives a generic message)', async () => {
+  const { hasRgbLibVariant } = await import('../utils/wallet/errors.ts');
+  const android = Object.assign(new Error('RGB Lib operation failed'), {
+    code: 'NATIVE_ERROR',
+    cause: Object.assign(new Error('RGB Lib operation failed'), { code: 'RGB_LIB_AllocationsAlreadyAvailable' }),
+  });
+  assert.equal(hasRgbLibVariant(android, 'AllocationsAlreadyAvailable'), true);
+  assert.equal(hasRgbLibVariant(android, 'AssetNotFound'), false);
+  assert.equal(hasRgbLibVariant(new Error('AllocationsAlreadyAvailable'), 'AllocationsAlreadyAvailable'), false, 'the message alone does not count');
+});
+
 test('refresh is single-flight and blocks invoice allocation until native refresh completes', async () => {
   let resolve;
   const pending = new Promise((yes) => { resolve = yes; });
@@ -569,16 +580,25 @@ test('a generated invoice is retained if the follow-up balance read fails', asyn
 });
 
 test('UTXO preparation explains existing allocations without silently creating an extra transaction', async () => {
-  const { load, native } = nativeWalletFixture(undefined, {
-    createUtxos: () => { throw new Error('AllocationsAlreadyAvailable'); },
-  });
-  const wallet = load();
-  await wallet.start();
-  await wallet.prepareReceive();
-  assert.deepEqual(native.createdUtxos, [{ upTo: true, num: 4, size: 1000, feeRate: 2 }]);
-  assert.equal(wallet.snapshot().error, '');
-  assert.match(wallet.snapshot().message, /Create 4 additional UTXOs/);
-  assert.equal(wallet.snapshot().prompt, null);
+  const shapes = [
+    () => new Error('AllocationsAlreadyAvailable'),
+    // Android: a generic message, the variant only in the native code.
+    () => Object.assign(new Error('RGB Lib operation failed'), {
+      cause: Object.assign(new Error('RGB Lib operation failed'), { code: 'RGB_LIB_AllocationsAlreadyAvailable' }),
+    }),
+  ];
+  for (const shape of shapes) {
+    const { load, native } = nativeWalletFixture(undefined, {
+      createUtxos: () => { throw shape(); },
+    });
+    const wallet = load();
+    await wallet.start();
+    await wallet.prepareReceive();
+    assert.deepEqual(native.createdUtxos, [{ upTo: true, num: 4, size: 1000, feeRate: 2 }]);
+    assert.equal(wallet.snapshot().error, '');
+    assert.match(wallet.snapshot().message, /Create 4 additional UTXOs/);
+    assert.equal(wallet.snapshot().prompt, null);
+  }
 });
 
 test('additional UTXOs require approval and bypass the existing allocation count exactly once', async (t) => {

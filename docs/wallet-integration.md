@@ -71,7 +71,7 @@ WebRGB protocol mapping.
 
 `package.json` installs `@utexo/rgb-sdk@1.0.0-beta.16`
 (WebRGB 0.2), `@utexo/rgb-sdk-core@1.0.0-beta.14` and
-`@utexo/rgb-sdk-rn@1.0.0-beta.47` (VSS, native bridge version 13) from npm. After an SDK update, run `npm run ios:pod-install` and rebuild the app with `npm run ios` or `npm run android`.
+`@utexo/rgb-sdk-rn@1.0.0-beta.47` (VSS, native bridge version 14) from npm. After an SDK update, run `npm run ios:pod-install` and rebuild the app with `npm run ios` or `npm run android`.
 
 These follow engine contract 2 (rgb-lib 0.3.0-beta.9). The native module
 changed from beta.46, so rebuild the app after installing them.

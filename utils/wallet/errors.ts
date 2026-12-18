@@ -24,9 +24,10 @@ function isRgbLibVariant(value: unknown, variant: string): boolean {
 /**
  * Whether rgb-lib's error `variant` is in the cause chain. rgb-sdk-rn keeps the
  * native code on the cause (`code`, or `rejection.code` for a plain rejection);
- * no SDK exports a check for it yet.
+ * no SDK exports a check for it yet. Check the code, not the message: the iOS
+ * bridge puts the variant name in the message, the Android one does not.
  */
-function hasRgbLibVariant(error: unknown, variant: string): boolean {
+export function hasRgbLibVariant(error: unknown, variant: string): boolean {
   let current: unknown = error;
   for (let depth = 0; depth < 8 && current && typeof current === 'object'; depth += 1) {
     const value = current as { code?: unknown; rejection?: { code?: unknown } | null; cause?: unknown };
