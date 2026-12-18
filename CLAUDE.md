@@ -30,6 +30,7 @@ npm run lint
 # Regtest stack and e2e
 VSS=1 RGBLN_REPO=/path/to/rgb-lightning-node ./scripts/start-regtest.sh
 npm run test:e2e -- --platform ios
+npm run test:e2e -- --platform ios --only M1   # mainnet wallet init (internet, opt-in)
 ```
 
 `start-regtest.sh` keeps running containers and deletes no data. Never run `./regtest.sh start` of rgb-lightning-node on a stack to keep: it deletes the chain and its data.
@@ -49,7 +50,7 @@ npm run test:e2e -- --platform ios
 | Path | Role |
 | --- | --- |
 | `app/(tabs)/` | `index.tsx` (Docs) and `rgb-lib.tsx` (the wallet) |
-| `app/e2e.tsx`, `e2e/` | e2e suite (L1–L9), opened by deep link |
+| `app/e2e.tsx`, `e2e/` | e2e suite (L1–L9, opt-in M1 on mainnet), opened by deep link |
 | `components/wallet-*.tsx` | wallet UI |
 | `utils/wallet/service.ts` | wallet actions, approvals and screen state; operations run one at a time |
 | `utils/wallet/rgb-lib-node.ts` | settings; opens, backs up, restores and deletes the wallet |

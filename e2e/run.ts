@@ -5,6 +5,9 @@
  * earlier ones produce (L1's funded wallets, L2's asset). A scenario that fails
  * is recorded and the run continues, so one failure does not hide the others.
  *
+ * Standalone scenarios (M1) need no regtest stack and run first, only when
+ * `only` names them: M1 contacts the real mainnet servers.
+ *
  * Everything observable leaves through `emit()` — the screen renders the same
  * markers the host runner scrapes, so what a human sees and what CI decides on
  * cannot disagree.
@@ -26,6 +29,7 @@ import { scenarioL6 } from './scenarios/l6-rgb-lib-webrgb-v02';
 import { scenarioL7 } from './scenarios/l7-rgb-lib-vss';
 import { scenarioL8 } from './scenarios/l8-rgb-lib-vss-conflicts';
 import { scenarioL9 } from './scenarios/l9-rgb-lib-backup-and-vss';
+import { scenarioM1 } from './scenarios/m1-mainnet-init';
 
 interface Scenario {
   id: string;
@@ -45,7 +49,12 @@ const SCENARIOS: Scenario[] = [
   { id: 'L9', title: 'rgb-lib password backup with VSS', run: scenarioL9 },
 ];
 
-export const SCENARIO_IDS = SCENARIOS.map((s) => s.id);
+/** Without the regtest wallets; run only when `only` names them. */
+const STANDALONE: { id: string; title: string; run: (step: ReturnType<typeof makeStep>) => Promise<void> }[] = [
+  { id: 'M1', title: 'mainnet wallet initializes (internet, opt-in)', run: scenarioM1 },
+];
+
+export const SCENARIO_IDS = [...SCENARIOS, ...STANDALONE].map((s) => s.id);
 
 export interface RunOptions {
   fixtures: unknown;
@@ -71,6 +80,7 @@ export async function runE2E(opts: RunOptions): Promise<RunSummary> {
   const selected = opts.only?.length
     ? SCENARIOS.filter((s) => opts.only!.includes(s.id))
     : SCENARIOS;
+  const standalone = STANDALONE.filter((s) => opts.only?.includes(s.id));
 
   const send = (marker: Marker) => {
     emit(marker);
@@ -80,12 +90,32 @@ export async function runE2E(opts: RunOptions): Promise<RunSummary> {
   send({
     t: 'run',
     startedAt: new Date().toISOString(),
-    scenarios: selected.map((s) => s.id),
+    scenarios: [...standalone, ...selected].map((s) => s.id),
   });
 
   const failures: string[] = [];
   let passed = 0;
   let ctx: RgbLibScenarioContext;
+
+  for (const scenario of standalone) {
+    const scenarioStarted = Date.now();
+    try {
+      await scenario.run(makeStep(scenario.id));
+      passed += 1;
+      send({ t: 'scenario', scenario: scenario.id, ok: true, ms: Date.now() - scenarioStarted });
+    } catch (e) {
+      const error = e instanceof Error ? (e.stack ?? e.message) : String(e);
+      failures.push(`${scenario.id} (${scenario.title}): ${e instanceof Error ? e.message : String(e)}`);
+      send({ t: 'scenario', scenario: scenario.id, ok: false, ms: Date.now() - scenarioStarted, error });
+    }
+  }
+
+  if (selected.length === 0) {
+    const summary: RunSummary = { ok: failures.length === 0, passed, failed: failures.length, failures, ms: Date.now() - started };
+    send({ t: 'done', ok: summary.ok, passed, failed: summary.failed, ms: summary.ms, failures });
+    await flushMarkers();
+    return summary;
+  }
 
   try {
     const fx = opts.fixtures as E2EFixtures;
@@ -102,14 +132,15 @@ export async function runE2E(opts: RunOptions): Promise<RunSummary> {
   } catch (e) {
     const error = e instanceof Error ? (e.stack ?? e.message) : String(e);
     send({ t: 'scenario', scenario: 'boot', ok: false, ms: Date.now() - started, error });
+    failures.push(`boot: ${error}`);
     const summary: RunSummary = {
       ok: false,
-      passed: 0,
-      failed: 1,
-      failures: [`boot: ${error}`],
+      passed,
+      failed: failures.length,
+      failures,
       ms: Date.now() - started,
     };
-    send({ t: 'done', ok: false, passed: 0, failed: 1, ms: summary.ms, failures: summary.failures });
+    send({ t: 'done', ok: false, passed, failed: summary.failed, ms: summary.ms, failures });
     await flushMarkers();
     return summary;
   }

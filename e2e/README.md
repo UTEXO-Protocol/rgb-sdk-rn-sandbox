@@ -19,6 +19,7 @@ npm run ios        # or: npm run android
 npm run test:e2e -- --platform ios                   # all scenarios, iOS simulator
 npm run test:e2e -- --platform ios --only L1,L2      # some of them
 npm run test:e2e                                     # Android emulator
+npm run test:e2e -- --platform ios --only M1         # mainnet init (internet, no regtest stack)
 ```
 
 If several simulators or emulators are running, add `--device <UDID or serial>`.
@@ -73,6 +74,22 @@ L7–L9 need `VSS_URL` in the fixtures (start the stack with `VSS=1`) and
 ```bash
 npm run test:e2e -- --platform ios --only L7,L8,L9
 ```
+
+## Mainnet (M1)
+
+M1 checks that a mainnet wallet initializes with the demo's own settings
+(`buildRgbLibConfig('mainnet')`, `rgbLibEngineParams`): the configuration is
+valid, `init()` opens a `mainnet` wallet, the schemas follow
+`allowRecklessSchemas`, `getAddress` gives a `bc1p` address, and the first online
+read connects (goOnline) to the mainnet indexer and RGB proxy and finds a new
+wallet empty. It spends nothing.
+
+It runs only when `--only` names it, never in the default run: it needs internet
+and contacts the mainnet servers the demo is configured with (the SDK defaults
+unless `.env.local` overrides them). It needs no regtest stack, and no fixtures
+when it runs alone. The wallet is a throwaway one (a fresh mnemonic in memory, a
+fresh directory deleted at the end); the wallet the app saves for mainnet is
+never read or changed.
 
 L3 burns an IFA asset, not a BFA one. A BFA asset is minted by the bridge from
 an EVM deposit, which the local stack does not run. rgb-lib burns IFA and BFA
