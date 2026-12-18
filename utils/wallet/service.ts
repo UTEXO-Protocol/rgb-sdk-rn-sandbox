@@ -6,7 +6,7 @@ import { isDemoWalletNetwork, type DemoWalletNetwork } from '../env';
 import { createDemoRgbProvider } from './provider';
 import { approvalText } from './approval';
 import { backupErrorMessage } from './backup';
-import { walletErrorMessage } from './errors';
+import { refreshFailureMessage, walletErrorMessage } from './errors';
 import { canCancelInvoice, MIN_INVOICE_DURATION_MINUTES } from './invoice';
 import { WalletConnection } from './connection';
 import { rgbLibProfile, type WalletProfile } from './profiles';
@@ -391,7 +391,7 @@ export class DemoWalletService {
       ((group ?? []) as ListedAsset[]).map((asset) => ({
         assetId: asset.assetId,
         name: asset.name,
-        ticker: asset.ticker || undefined,
+        ticker: asset.ticker ?? undefined,
         schema: schema.toUpperCase(),
         precision: asset.precision,
         balance: asset.balance,
@@ -457,7 +457,7 @@ export class DemoWalletService {
       const result = await wallet.refresh();
       await this.readWalletData();
       const failures = Object.entries(result.transfers).flatMap(([batchId, transfer]) =>
-        transfer.failure ? [`Batch ${batchId}: ${transfer.failure.name}: ${transfer.failure.message}`] : [],
+        transfer.failure ? [refreshFailureMessage(batchId, transfer.failure)] : [],
       );
       if (failures.length) {
         console.warn(`[Wallet] Refresh incomplete: ${failures.length} transfer batch(es) failed.`);

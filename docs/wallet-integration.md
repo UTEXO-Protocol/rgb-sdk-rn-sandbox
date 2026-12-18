@@ -77,12 +77,23 @@ These follow engine contract 2 (rgb-lib 0.3.0-beta.9). The native module
 changed from beta.46, so rebuild the app after installing them.
 
 **IFA and BFA from rgb-lib 0.3.0-beta.8.** rgb-lib 0.3.0-beta.9 gives IFA and
-BFA new schema ids and cannot read IFA or BFA assets issued or received on
-beta.8. Loading or refreshing such a wallet fails with `UnknownRgbSchema`, and
-the app explains it instead of showing the raw error. There is no migration.
-Before you install this version over a wallet that holds IFA or BFA, send those
-assets to a wallet that stays on beta.8, and finish or fail their pending
-transfers. NIA, CFA and UDA are not affected.
+BFA new schema ids, and there is no migration. NIA, CFA and UDA are not
+affected.
+
+- An invoice or an incoming transfer made by a wallet still on beta.8 for an
+  IFA or BFA asset cannot be read (`UnknownRgbSchema`). Decoding such an
+  invoice fails, and **Refresh** reports such a transfer as a failed batch. The
+  app explains both instead of showing the raw error: the other wallet must
+  update.
+- IFA or BFA assets this wallet already holds from beta.8 still open and list
+  with their balances, but rgb-lib 0.3.0-beta.9 does not support them. Before
+  you install this version over a wallet that holds IFA or BFA, send those
+  assets to a wallet that stays on beta.8, and finish or fail their pending
+  transfers.
+- Not verified yet: whether a wallet created on beta.8 can issue or receive
+  new IFA or BFA assets after the upgrade. rgb-lib imports the asset schemas
+  only into a wallet that knows fewer than five, and a beta.8 wallet already
+  knows five.
 
 An IFA or BFA asset may have no ticker (`null` in the SDK); the app shows its
 name instead.

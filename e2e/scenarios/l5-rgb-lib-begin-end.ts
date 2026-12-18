@@ -8,10 +8,12 @@
  * submission. Also covers the other begin/end pairs, and checks that each
  * burn, inflation and send shows its own amount in the history.
  *
- * rgb-lib 0.3.0-beta.9: the end of a failed burn rejects and broadcasts
- * nothing (UnknownTransfer), a repeated onchainSendEnd returns the same result
- * although rgb-lib refuses it (CannotEndTransfer), and an IFA ticker is
- * optional (listed as null) with 1 to 16 characters.
+ * rgb-lib 0.3.0-beta.9: rgb-lib ends an operation only while it is
+ * `Initiated` (CannotEndTransfer otherwise), so the end of a failed burn
+ * rejects and broadcasts nothing, and a repeated onchainSendEnd returns the
+ * same result only because the SDK finds the send already submitted. An IFA
+ * ticker is optional (listed as null), need not be upper case, and has 1 to
+ * 16 characters.
  */
 import {
   CallbackRgbLibRnKeyProvider,
@@ -105,8 +107,13 @@ export async function scenarioL5(ctx: RgbLibScenarioContext): Promise<void> {
       assertEq(await wallet.failTransfers({ batchTransferIdx: begun.batchTransferIdx }), true, 'failTransfers');
       const message = await expectRejects('ending a declined burn', () => flows.burnEnd({ signedPsbt }));
       assertEq(await settledBalance(wallet, assetId), ISSUED, 'balance after a declined burn');
-      const inMempool = await bitcoinCliJson(`getmempoolentry ${begun.txid}`).then(() => true, () => false);
-      assertEq(inMempool, false, 'a declined burn must not be broadcast');
+      assert(/^[0-9a-f]{64}$/.test(begun.txid), 'burnBegin must return a txid');
+      // Only bitcoind's own answer counts: a bridge failure must not pass as "not broadcast".
+      const mempool = await bitcoinCliJson(`getmempoolentry ${begun.txid}`).then(
+        () => 'in the mempool',
+        (error: unknown) => (/not in mempool/i.test(String(error)) ? 'absent' : `unknown: ${String(error)}`),
+      );
+      assertEq(mempool, 'absent', 'a declined burn must not be broadcast');
       return { batch: begun.batchTransferIdx, message };
     }, (r) => r);
 
@@ -223,7 +230,7 @@ export async function scenarioL5(ctx: RgbLibScenarioContext): Promise<void> {
     }, (r) => r);
 
     // ── IFA ticker (rgb-lib 0.3.0-beta.9) ──────────────────────────────────
-    await step('issueAssetIfa without a ticker lists it as null', async () => {
+    await step('issueAssetIfa: no ticker lists null, lower case is accepted, 17 characters are refused', async () => {
       const issued = await wallet.issueAssetIfa({
         name: 'L5 No Ticker',
         precision: 0,
@@ -235,10 +242,15 @@ export async function scenarioL5(ctx: RgbLibScenarioContext): Promise<void> {
       const listed = (await wallet.listAssets()).ifa.find((a) => a.assetId === issued.assetId);
       assert(listed, 'the IFA without a ticker must be listed');
       assertEq(listed.ticker, null, 'listed ticker');
+      // rgb-lib 0.3.0-beta.8 required an upper-case IFA ticker.
+      const lower = await wallet.issueAssetIfa({
+        ticker: 'l5ifa', name: 'L5 Lower Case', precision: 0, amounts: [10n], inflationAmounts: [], rejectListUrl: null,
+      });
+      assertEq((await wallet.listAssets()).ifa.find((a) => a.assetId === lower.assetId)?.ticker, 'l5ifa', 'lower-case ticker');
       const tooLong = await expectCode('INVALID_PARAMS', 'a 17-character IFA ticker', () => wallet.issueAssetIfa({
         ticker: 'A'.repeat(17), name: 'Too long', precision: 0, amounts: [1n], inflationAmounts: [], rejectListUrl: null,
       }));
-      return { assetId: issued.assetId, tooLong };
+      return { assetId: issued.assetId, lowerCase: lower.assetId, tooLong };
     }, (r) => r);
   } finally {
     await wallet.dispose().catch(() => undefined);

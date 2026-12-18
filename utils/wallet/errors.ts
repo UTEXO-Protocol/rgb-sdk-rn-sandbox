@@ -13,28 +13,49 @@ export function walletSettingMismatchMessage(error: unknown): string | undefined
     'Open it with the saved setting, or restore it into a new wallet.';
 }
 
-/** Whether rgb-lib's variant name, somewhere in the cause chain, is `variant`. */
+/**
+ * Whether `value` names the rgb-lib error `variant`: `RGB_LIB_<Variant>` from
+ * rgb-sdk-rn (both bridges), or the bare variant name.
+ */
+function isRgbLibVariant(value: unknown, variant: string): boolean {
+  return value === variant || value === `RGB_LIB_${variant}`;
+}
+
+/**
+ * Whether rgb-lib's error `variant` is in the cause chain. rgb-sdk-rn keeps the
+ * native code on the cause (`code`, or `rejection.code` for a plain rejection);
+ * no SDK exports a check for it yet.
+ */
 function hasRgbLibVariant(error: unknown, variant: string): boolean {
-  const code = `RGB_LIB_${variant}`;
   let current: unknown = error;
   for (let depth = 0; depth < 8 && current && typeof current === 'object'; depth += 1) {
     const value = current as { code?: unknown; rejection?: { code?: unknown } | null; cause?: unknown };
-    if (value.code === code || value.rejection?.code === code) return true;
+    if (isRgbLibVariant(value.code, variant) || isRgbLibVariant(value.rejection?.code, variant)) return true;
     current = value.cause;
   }
   return false;
 }
 
 /**
- * The wallet holds an IFA or BFA asset from rgb-lib 0.3.0-beta.8. rgb-lib
- * 0.3.0-beta.9 gives IFA and BFA new schema ids and cannot read the old ones
- * (UnknownRgbSchema); there is no migration.
+ * rgb-lib 0.3.0-beta.9 gives IFA and BFA new schema ids and cannot read the
+ * ones of 0.3.0-beta.8 (UnknownRgbSchema). It reads them from an invoice or a
+ * transfer a counterparty made: a wallet still on beta.8 created it.
  */
+const UNKNOWN_RGB_SCHEMA_TEXT =
+  'uses an IFA or BFA asset from an older wallet version (rgb-lib 0.3.0-beta.8), which this version cannot read. ' +
+  'The other wallet must update to rgb-lib 0.3.0-beta.9. NIA, CFA and UDA are not affected.';
+
+/** The text for an operation that rejected with UnknownRgbSchema (for example decoding an invoice). */
 export function unknownRgbSchemaMessage(error: unknown): string | undefined {
   if (!hasRgbLibVariant(error, 'UnknownRgbSchema')) return undefined;
-  return 'This wallet has an IFA or BFA asset from an older version (rgb-lib 0.3.0-beta.8) ' +
-    'that this version cannot read. There is no migration. NIA, CFA and UDA assets are not affected. ' +
-    'To keep the asset, open this wallet in an app that still uses rgb-lib 0.3.0-beta.8 and send it to a wallet that stays on that version.';
+  return `This invoice or transfer ${UNKNOWN_RGB_SCHEMA_TEXT}`;
+}
+
+/** One line for a transfer batch that `refresh` could not update; rgb-lib reports these per batch. */
+export function refreshFailureMessage(batchId: string, failure: { name: string; message: string }): string {
+  if (isRgbLibVariant(failure.name, 'UnknownRgbSchema'))
+    return `Batch ${batchId}: this transfer ${UNKNOWN_RGB_SCHEMA_TEXT} Cancel the invoice if it should not be paid.`;
+  return `Batch ${batchId}: ${failure.name}: ${failure.message}`;
 }
 
 /** The text to show for a failed wallet operation. */

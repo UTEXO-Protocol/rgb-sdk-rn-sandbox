@@ -394,17 +394,35 @@ test('an IFA or BFA asset without a ticker (null since rgb-lib 0.3.0-beta.9) sho
   assert.equal(asset.ticker || asset.name, 'Test asset');
 });
 
-test('a beta.8 IFA or BFA asset (UnknownRgbSchema) is explained, not shown as the raw error', async () => {
-  // As rgb-sdk-rn rejects: an engine error whose cause carries the rgb-lib variant.
-  const native = Object.assign(new Error('Unknown RGB schema: urn:lnp-bp:sc:old'), { code: 'RGB_LIB_UnknownRgbSchema' });
-  const failure = Object.assign(new Error('Unknown RGB schema: urn:lnp-bp:sc:old'), { code: 'NATIVE_ERROR', cause: native });
-  const { load } = nativeWalletFixture(undefined, { readError: () => failure });
+test('a refresh failure from a beta.8 IFA or BFA transfer (UnknownRgbSchema) is explained', async () => {
+  // rgb-lib 0.3.0-beta.9 reports it per batch in the refresh result, it does not reject.
+  const { load } = nativeWalletFixture(undefined, {
+    refresh: () => ({ transfers: {
+      7: { failure: { name: 'RGB_LIB_UnknownRgbSchema', message: 'Unknown RGB schema: rgb:sch:old' } },
+      8: { failure: { name: 'RGB_LIB_Network', message: 'Proxy unavailable' } },
+    } }),
+  });
   const wallet = load();
   await wallet.start();
+  await wallet.refresh();
   const { error } = wallet.snapshot();
-  assert.match(error, /IFA or BFA asset from an older version \(rgb-lib 0\.3\.0-beta\.8\)/);
-  assert.match(error, /no migration/);
-  assert.doesNotMatch(error, /urn:lnp-bp/);
+  assert.match(error, /Batch 7: this transfer uses an IFA or BFA asset from an older wallet version \(rgb-lib 0\.3\.0-beta\.8\)/);
+  assert.match(error, /Cancel the invoice/);
+  assert.doesNotMatch(error, /rgb:sch:old/);
+  assert.match(error, /Batch 8: RGB_LIB_Network: Proxy unavailable/, 'other failures stay as they are');
+});
+
+test('an operation that rejects with UnknownRgbSchema (e.g. a beta.8 invoice) is explained', async () => {
+  const { walletErrorMessage } = await import('../utils/wallet/errors.ts');
+  const text = /This invoice or transfer uses an IFA or BFA asset from an older wallet version/;
+  // rgb-sdk-rn: an engine error whose cause is the native rejection with the variant code.
+  const rnNative = Object.assign(new Error('Unknown RGB schema: rgb:sch:old'), { code: 'RGB_LIB_UnknownRgbSchema' });
+  assert.match(walletErrorMessage(Object.assign(new Error('x'), { code: 'NATIVE_ERROR', cause: rnNative })), text);
+  // A plain native rejection wrapped by rgb-sdk-rn (NativeRejection.rejection).
+  assert.match(walletErrorMessage(Object.assign(new Error('x'), { cause: { rejection: { code: 'RGB_LIB_UnknownRgbSchema' } } })), text);
+  // The bare variant name, as other engines name it.
+  assert.match(walletErrorMessage(Object.assign(new Error('x'), { cause: { code: 'UnknownRgbSchema' } })), text);
+  assert.equal(walletErrorMessage(Object.assign(new Error('Other'), { cause: { code: 'RGB_LIB_InvalidInvoice' } })), 'Other');
 });
 
 test('refresh is single-flight and blocks invoice allocation until native refresh completes', async () => {
