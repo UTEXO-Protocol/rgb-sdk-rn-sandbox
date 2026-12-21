@@ -287,7 +287,8 @@ function nativeWalletFixture(initError, options = {}) {
           assert.equal(journal.at(-1).state, 'pending', 'Persist before invoking native burn');
           native.burns.push(params);
           await options.burn?.(params);
-          return { txid: 'ab'.repeat(32), batchTransferIdx: 3 };
+          // rgb-lib's entropy is a u64 bigint, as the RN engine returns it; the burn journal must stay JSON.
+          return { txid: 'ab'.repeat(32), batchTransferIdx: 3, entropy: 10064525222190904524n };
         }
         async getBtcBalance() { return btc; }
         async createUtxos(params) { native.createdUtxos.push({ ...params }); return (await options.createUtxos?.(params)) ?? 4; }
