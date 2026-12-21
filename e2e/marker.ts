@@ -26,12 +26,12 @@ export type Marker =
   | { t: 'log'; message: string }
   | { t: 'done'; ok: boolean; passed: number; failed: number; ms: number; failures: string[] };
 
-/** JSON-safe: bigints become numbers, cycles and unserializable values a string. */
+/** JSON-safe: bigints become exact decimal strings, cycles and unserializable values a string. */
 function encode(value: unknown): string {
   const seen = new WeakSet<object>();
   try {
     return JSON.stringify(value, (_k, v) => {
-      if (typeof v === 'bigint') return Number(v);
+      if (typeof v === 'bigint') return v.toString();
       if (typeof v === 'object' && v !== null) {
         if (seen.has(v as object)) return '[Circular]';
         seen.add(v as object);

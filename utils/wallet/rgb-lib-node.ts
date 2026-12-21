@@ -201,22 +201,32 @@ async function assertNotDeleting(network: DemoWalletNetwork) {
 }
 
 /** The facade over a new engine on `directory`; not opened yet. */
-function createRgbLibWallet(network: DemoWalletNetwork, directory: string): RgbLibUtexoWallet {
+/**
+ * The engine parameters of a demo wallet on `network` in `directory`. Exported
+ * for the e2e suite (M1), which opens a throwaway wallet exactly as the app does.
+ */
+export function rgbLibEngineParams(network: DemoWalletNetwork, directory: string) {
   const config = buildRgbLibConfig(network);
   // Same storage directory, keys and params as @utexo/rgb-sdk-rn beta.40:
-  // wallets created by the earlier demo open unchanged.
+  // wallets created by the earlier demo open unchanged. Address reuse is not
+  // passed: the engine adopts the value stored in the wallet or backup (a new
+  // wallet gets false). Passing it would refuse a wallet saved with the other
+  // value (WALLET_SETTING_MISMATCH).
+  return {
+    network,
+    storageDirPath: nativePath(directory),
+    witnessVersion: 'taproot' as const,
+    allowRecklessSchemas: config.allowRecklessSchemas,
+    ...(config.vssUrl ? { vssUrl: config.vssUrl } : {}),
+    // Endpoints given once. rgb-lib connects (goOnline) lazily with them on
+    // the first online operation, once per session.
+    ...config.unlockParams,
+  };
+}
+
+function createRgbLibWallet(network: DemoWalletNetwork, directory: string): RgbLibUtexoWallet {
   const engine = new RgbLibRn(
-    {
-      network,
-      storageDirPath: nativePath(directory),
-      witnessVersion: 'taproot',
-      reuseAddresses: true,
-      allowRecklessSchemas: config.allowRecklessSchemas,
-      ...(config.vssUrl ? { vssUrl: config.vssUrl } : {}),
-      // Endpoints given once. rgb-lib connects (goOnline) lazily with them on
-      // the first online operation, once per session.
-      ...config.unlockParams,
-    },
+    rgbLibEngineParams(network, directory),
     new CallbackRgbLibRnKeyProvider(async () => {
       const mnemonic = await SecureStore.getItemAsync(credentialsKey(network));
       if (!mnemonic) throw new Error('The saved RGB Lib wallet keys are unavailable.');

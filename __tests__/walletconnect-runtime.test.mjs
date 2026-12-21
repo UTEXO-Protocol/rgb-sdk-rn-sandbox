@@ -6,6 +6,7 @@ import {
   WebRgbError,
 } from '@utexo/rgb-sdk/webrgb';
 import { RGB_WALLETCONNECT_METHODS } from '@utexo/webrgb-walletconnect';
+import { findWalletSettingMismatch } from '@utexo/rgb-sdk-core';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
@@ -60,6 +61,7 @@ function fixture(init, modules = {}, env = {}) {
     setTimeout, clearTimeout, Error,
     require: (name) => {
       if (Object.hasOwn(modules, name)) return modules[name];
+      if (name === '@utexo/rgb-sdk-core') return { findWalletSettingMismatch };
       if (name === '@utexo/rgb-sdk/webrgb') return { BurnOperations, normalizeBurnRecord, WebRgbError, WEBRGB_READ_METHODS: ['enable', 'getInfo'], WEBRGB_WALLET_METHODS: [], burnDestinationReason, normalizeBurnDestination };
       // Tests describe one mock wallet under 'mock-sdk'; build the engine package
       // and the facade from it.
@@ -278,21 +280,24 @@ function nativeWalletFixture(initError, options = {}) {
         async getAddress() { return this.network === 'utexo' ? 'saved-btc-address' : 'saved-regtest-address'; }
         async getWalletIdentity() { return { id: 'saved-node-pubkey', network: this.network, protocol: 'RGB_L1' }; }
         async getBfaCapabilities() { await options.capabilities?.(); return { burn: !!options.burnAvailable, consignment: !!options.burnAvailable }; }
-        async getAssetBalance() { return { spendable: options.available?.() ?? 5 }; }
+        // RGB amounts are bigint, as the SDK returns them.
+        async getAssetBalance() { return { spendable: BigInt(options.available?.() ?? 5) }; }
         async burn(params) {
           const journal = JSON.parse(storage.get(`utexo-burn-journal-v1:rgb:${this.network}:RGB-L1-saved-node-pubkey`));
           assert.equal(journal.at(-1).state, 'pending', 'Persist before invoking native burn');
           native.burns.push(params);
           await options.burn?.(params);
-          return { txid: 'ab'.repeat(32), batchTransferIdx: 3 };
+          // rgb-lib's entropy is a u64 bigint, as the RN engine returns it; the burn journal must stay JSON.
+          return { txid: 'ab'.repeat(32), batchTransferIdx: 3, entropy: 10064525222190904524n };
         }
         async getBtcBalance() { return btc; }
         async createUtxos(params) { native.createdUtxos.push({ ...params }); return (await options.createUtxos?.(params)) ?? 4; }
         async listAssets() {
-          if (options.readError?.(this.network)) throw new Error('Indexer unavailable');
-          return { bfa: [{ assetId: 'rgb:test', ticker: 'TEST', name: 'Test asset', precision: options.precision ?? 0,
-            balance: { spendable: options.available?.() ?? 5, settled: 5, future: 5 } }],
-            nia: [{ assetId: 'rgb:nia', name: 'NIA test', precision: 0, balance: { spendable: 2, settled: 2, future: 2 } }], uda: null };
+          const failure = options.readError?.(this.network);
+          if (failure) throw failure instanceof Error ? failure : new Error('Indexer unavailable');
+          return { bfa: [{ assetId: 'rgb:test', ticker: 'bfaTicker' in options ? options.bfaTicker : 'TEST', name: 'Test asset', precision: options.precision ?? 0,
+            balance: { spendable: BigInt(options.available?.() ?? 5), settled: 5n, future: 5n } }],
+            nia: [{ assetId: 'rgb:nia', name: 'NIA test', precision: 0, balance: { spendable: 2n, settled: 2n, future: 2n } }], uda: null };
         }
         async listTransfers(assetId) {
           if (options.transfers) return options.transfers(assetId);
@@ -373,11 +378,64 @@ test('opening loads BTC, BFA balances and newest transfers without generating in
   const state = wallet.snapshot();
   assert.equal(state.btcBalance, btc);
   assert.equal(state.assets[0].schema, 'BFA');
-  assert.equal(state.assets[0].balance.spendable, 5);
+  assert.equal(state.assets[0].balance.spendable, 5n);
   assert.equal(state.transfers.map(({ idx, assetId }) => `${idx}:${assetId}`).join(' '),
     '3: 2:rgb:test 1:rgb:test', 'Newest first, with the unknown-asset receive');
   assert.ok(state.updatedAt > 0);
   assert.equal(native.invoices.length, 0);
+});
+
+test('an IFA or BFA asset without a ticker (null since rgb-lib 0.3.0-beta.9) shows its name', async () => {
+  const { load } = nativeWalletFixture(undefined, { bfaTicker: null });
+  const wallet = load();
+  await wallet.start();
+  const [asset] = wallet.snapshot().assets;
+  assert.equal(asset.schema, 'BFA');
+  assert.equal(asset.ticker, undefined, 'null becomes no ticker');
+  assert.equal(asset.ticker || asset.name, 'Test asset');
+});
+
+test('a refresh failure from a beta.8 IFA or BFA transfer (UnknownRgbSchema) is explained', async () => {
+  // rgb-lib 0.3.0-beta.9 reports it per batch in the refresh result, it does not reject.
+  const { load } = nativeWalletFixture(undefined, {
+    refresh: () => ({ transfers: {
+      7: { failure: { name: 'RGB_LIB_UnknownRgbSchema', message: 'Unknown RGB schema: rgb:sch:old' } },
+      8: { failure: { name: 'RGB_LIB_Network', message: 'Proxy unavailable' } },
+    } }),
+  });
+  const wallet = load();
+  await wallet.start();
+  await wallet.refresh();
+  const { error } = wallet.snapshot();
+  assert.match(error, /Batch 7: this transfer uses an IFA or BFA asset from an older wallet version \(rgb-lib 0\.3\.0-beta\.8\)/);
+  assert.match(error, /Every refresh reports it again/);
+  assert.match(error, /cancel the invoice once it has expired/);
+  assert.doesNotMatch(error, /rgb:sch:old/);
+  assert.match(error, /Batch 8: RGB_LIB_Network: Proxy unavailable/, 'other failures stay as they are');
+});
+
+test('an operation that rejects with UnknownRgbSchema (e.g. a beta.8 invoice) is explained', async () => {
+  const { walletErrorMessage } = await import('../utils/wallet/errors.ts');
+  const text = /This invoice or transfer uses an IFA or BFA asset from an older wallet version/;
+  // rgb-sdk-rn: an engine error whose cause is the native rejection with the variant code.
+  const rnNative = Object.assign(new Error('Unknown RGB schema: rgb:sch:old'), { code: 'RGB_LIB_UnknownRgbSchema' });
+  assert.match(walletErrorMessage(Object.assign(new Error('x'), { code: 'NATIVE_ERROR', cause: rnNative })), text);
+  // A plain native rejection wrapped by rgb-sdk-rn (NativeRejection.rejection).
+  assert.match(walletErrorMessage(Object.assign(new Error('x'), { cause: { rejection: { code: 'RGB_LIB_UnknownRgbSchema' } } })), text);
+  // The bare variant name, as other engines name it.
+  assert.match(walletErrorMessage(Object.assign(new Error('x'), { cause: { code: 'UnknownRgbSchema' } })), text);
+  assert.equal(walletErrorMessage(Object.assign(new Error('Other'), { cause: { code: 'RGB_LIB_InvalidInvoice' } })), 'Other');
+});
+
+test('rgb-lib errors are matched by code, not message (the Android bridge gives a generic message)', async () => {
+  const { hasRgbLibVariant } = await import('../utils/wallet/errors.ts');
+  const android = Object.assign(new Error('RGB Lib operation failed'), {
+    code: 'NATIVE_ERROR',
+    cause: Object.assign(new Error('RGB Lib operation failed'), { code: 'RGB_LIB_AllocationsAlreadyAvailable' }),
+  });
+  assert.equal(hasRgbLibVariant(android, 'AllocationsAlreadyAvailable'), true);
+  assert.equal(hasRgbLibVariant(android, 'AssetNotFound'), false);
+  assert.equal(hasRgbLibVariant(new Error('AllocationsAlreadyAvailable'), 'AllocationsAlreadyAvailable'), false, 'the message alone does not count');
 });
 
 test('refresh is single-flight and blocks invoice allocation until native refresh completes', async () => {
@@ -431,7 +489,7 @@ test('refresh surfaces per-batch failures while still publishing fresh balances 
   await wallet.refresh();
   assert.match(wallet.snapshot().error, /Batch 42: RGB_LIB_Network: Mint validation RPC unavailable/);
   assert.match(wallet.snapshot().message, /some transfers could not refresh/);
-  assert.equal(wallet.snapshot().assets[0].balance.spendable, 7, 'Other transfers still update');
+  assert.equal(wallet.snapshot().assets[0].balance.spendable, 7n, 'Other transfers still update');
   assert.equal(wallet.snapshot().refreshing, false);
   assert.equal(wallet.snapshot().busy, false);
   broken = false;
@@ -454,7 +512,8 @@ test('local invoices validate amount, asset and expiry before allocating a recei
   const { load, native } = nativeWalletFixture();
   const wallet = load();
   await wallet.start();
-  for (const amount of ['-1', '0', '1.5', '1e3', '9007199254740992']) {
+  // Up to u64::MAX is accepted; 2^64 is not.
+  for (const amount of ['-1', '0', '1.5', '1e3', '18446744073709551616', '99999999999999999999999']) {
     await wallet.generateInvoice({ amount, durationMinutes: '180' });
     assert.match(wallet.snapshot().error, /positive whole amount/);
   }
@@ -466,10 +525,14 @@ test('local invoices validate amount, asset and expiry before allocating a recei
   }
   assert.equal(native.invoices.length, 0);
   await wallet.generateInvoice({ amount: '5', assetId: 'rgb:nia', durationMinutes: '180' });
-  assert.deepEqual(JSON.parse(JSON.stringify(native.invoices[0])), {
-    amount: 5, assetId: 'rgb:nia', durationSeconds: 10800, minConfirmations: 3,
+  assert.deepEqual({ ...native.invoices[0] }, {
+    amount: 5n, assetId: 'rgb:nia', durationSeconds: 10800, minConfirmations: 3,
   });
-  assert.equal(wallet.snapshot().invoice.amount, 5);
+  assert.equal(wallet.snapshot().invoice.amount, 5n);
+  // Above 2^53: passed exactly as a bigint.
+  await wallet.generateInvoice({ amount: '18446744073709551615', assetId: 'rgb:nia', durationMinutes: '180' });
+  assert.equal(native.invoices.at(-1).amount, 18446744073709551615n);
+  native.invoices.pop();
   assert.equal(wallet.snapshot().invoice.source, 'Created on this device');
   await wallet.generateInvoice({ amount: '', durationMinutes: '360' });
   assert.equal(native.invoices[1].amount, undefined);
@@ -482,8 +545,8 @@ test('witness invoices are created on request; blind is the default', async () =
   const wallet = load();
   await wallet.start();
   await wallet.generateInvoice({ amount: '5', durationMinutes: '180', kind: 'witness' });
-  assert.deepEqual(JSON.parse(JSON.stringify(native.invoices[0])), {
-    amount: 5, durationSeconds: 10800, minConfirmations: 3, witness: true,
+  assert.deepEqual({ ...native.invoices[0] }, {
+    assetId: undefined, amount: 5n, durationSeconds: 10800, minConfirmations: 3, witness: true,
   });
   assert.equal(wallet.snapshot().invoice.invoice, 'rgb:test-witness-invoice');
   assert.equal(wallet.snapshot().invoice.kind, 'witness');
@@ -518,16 +581,25 @@ test('a generated invoice is retained if the follow-up balance read fails', asyn
 });
 
 test('UTXO preparation explains existing allocations without silently creating an extra transaction', async () => {
-  const { load, native } = nativeWalletFixture(undefined, {
-    createUtxos: () => { throw new Error('AllocationsAlreadyAvailable'); },
-  });
-  const wallet = load();
-  await wallet.start();
-  await wallet.prepareReceive();
-  assert.deepEqual(native.createdUtxos, [{ upTo: true, num: 4, size: 1000, feeRate: 2 }]);
-  assert.equal(wallet.snapshot().error, '');
-  assert.match(wallet.snapshot().message, /Create 4 additional UTXOs/);
-  assert.equal(wallet.snapshot().prompt, null);
+  const shapes = [
+    () => new Error('AllocationsAlreadyAvailable'),
+    // Android: a generic message, the variant only in the native code.
+    () => Object.assign(new Error('RGB Lib operation failed'), {
+      cause: Object.assign(new Error('RGB Lib operation failed'), { code: 'RGB_LIB_AllocationsAlreadyAvailable' }),
+    }),
+  ];
+  for (const shape of shapes) {
+    const { load, native } = nativeWalletFixture(undefined, {
+      createUtxos: () => { throw shape(); },
+    });
+    const wallet = load();
+    await wallet.start();
+    await wallet.prepareReceive();
+    assert.deepEqual(native.createdUtxos, [{ upTo: true, num: 4, size: 1000, feeRate: 2 }]);
+    assert.equal(wallet.snapshot().error, '');
+    assert.match(wallet.snapshot().message, /Create 4 additional UTXOs/);
+    assert.equal(wallet.snapshot().prompt, null);
+  }
 });
 
 test('additional UTXOs require approval and bypass the existing allocation count exactly once', async (t) => {
@@ -606,7 +678,7 @@ test('cancelling an invoice fails only its batch after approval and refreshes th
     await wallet.start();
     await wallet.generateInvoice({ amount: '', durationMinutes: '180' });
     t.after(() => wallet.snapshot().prompt?.resolve(false));
-    assert.equal(wallet.snapshot().assets[0].balance.spendable, 0);
+    assert.equal(wallet.snapshot().assets[0].balance.spendable, 0n);
     const task = wallet.cancelInvoice(11);
     const prompt = await waitForWalletPrompt(wallet);
     assert.equal(prompt.title, 'Cancel receive invoice?');
@@ -621,7 +693,7 @@ test('cancelling an invoice fails only its batch after approval and refreshes th
     assert.equal(wallet.snapshot().transfers.find(transfer => transfer.idx === 11).status, 'Failed');
     assert.equal(wallet.snapshot().transfers.find(transfer => transfer.idx === 12).status, 'WaitingCounterparty');
     assert.equal(wallet.snapshot().invoice, null);
-    assert.equal(wallet.snapshot().assets[0].balance.spendable, 5);
+    assert.equal(wallet.snapshot().assets[0].balance.spendable, 5n);
     assert.match(wallet.snapshot().message, /Invoice #11 cancelled/);
     assert.equal(wallet.snapshot().error, '');
     assert.equal(wallet.snapshot().busy, false);
@@ -1126,19 +1198,25 @@ test('local burn retains its result when the subsequent balance refresh fails', 
   assert.equal(native.burns.length, 1);
 });
 
-test('burn amount and Max helpers preserve decimals and reject unsafe numeric balances', () => {
+test('burn amount and Max helpers preserve decimals and take exact bigint balances', () => {
   const { loadBurn } = nativeWalletFixture();
   const { burnBaseUnits, formatBurnAmount, burnMaxAmount, assertBurnBalance } = loadBurn();
   assert.equal(burnBaseUnits('0.000001', 6), '1');
   assert.equal(burnBaseUnits(' 01.2300 ', 6), '1230000');
   assert.equal(burnBaseUnits('18446744073709551615', 0), '18446744073709551615');
   assert.equal(formatBurnAmount('1000001', 6), '1.000001');
-  assert.equal(burnMaxAmount({ precision: 6, balance: { spendable: 1_250_001 } }), '1.250001');
-  assert.equal(burnMaxAmount({ precision: 6, balance: { spendable: Number.MAX_SAFE_INTEGER + 1 } }), null);
+  assert.equal(burnMaxAmount({ precision: 6, balance: { spendable: 1_250_001n } }), '1.250001');
+  assert.equal(burnMaxAmount({ precision: 0, balance: { spendable: 18446744073709551615n } }), '18446744073709551615');
+  // Balances are bigint since core contract 2; a number or a value out of u64 is not a balance.
+  assert.equal(burnMaxAmount({ precision: 6, balance: { spendable: 1_250_001 } }), null);
+  assert.equal(burnMaxAmount({ precision: 6, balance: { spendable: -1n } }), null);
   for (const value of ['0.0000001', '1,5', 'Infinity', '1e6', '0', '-0.1'])
     assert.throws(() => burnBaseUnits(value, 6));
-  assert.throws(() => assertBurnBalance('1', Number.MAX_SAFE_INTEGER + 1), /unsupported available balance/);
+  assert.throws(() => assertBurnBalance('1', 5), /unsupported available balance/);
   assert.throws(() => assertBurnBalance('1', undefined), /unsupported available balance/);
+  assert.throws(() => assertBurnBalance('1', 18446744073709551616n), /unsupported available balance/);
+  assertBurnBalance('9007199254740993', 9007199254740993n);
+  assert.throws(() => assertBurnBalance('9007199254740994', 9007199254740993n), /exceeds the available/);
 });
 
 test('saved wallets keep their keys, directories, preferences, journals and sessions', async () => {
@@ -1174,7 +1252,7 @@ test('RGB Lib keeps unknown-asset pending receives and uses its own invoice acti
   assert.equal(rgb.snapshot().transfers[1].assetId, 'rgb:test');
   await rgb.generateInvoice({ amount: '5', durationMinutes: '180' });
   assert.equal(native.invoices.length, 1);
-  assert.equal(rgb.snapshot().invoice.amount, 5);
+  assert.equal(rgb.snapshot().invoice.amount, 5n);
   await rgb.burnAsset({ assetId: 'rgb:test', amount: '1', payoutChainId: '1', payoutAddress: '0x' + '12'.repeat(20) });
   assert.match(rgb.snapshot().error, /Burn is unavailable/);
   assert.equal(native.burns.length, 0);
@@ -1218,6 +1296,34 @@ test('RGB Lib retains a failed cleanup handle and closes it before opening anoth
   assert.equal(native.nodes.length, 2);
 });
 
+
+test('RGB Lib opens with the stored address reuse and explains a setting mismatch', async () => {
+  let mismatch = true;
+  const { load, native } = nativeWalletFixture(undefined, {
+    rgbInit: () => {
+      if (!mismatch) return;
+      // The engine wraps the refused open; the mismatch stays in the cause chain.
+      const cause = Object.assign(new Error('WalletSettingMismatch'), {
+        code: 'WALLET_SETTING_MISMATCH', operation: 'init', protocol: 'RGB_L1',
+        setting: 'reuseAddresses', expected: 'false', provided: 'true',
+      });
+      throw Object.assign(new Error('Could not open the wallet', { cause }), { code: 'NATIVE_ERROR' });
+    },
+  });
+  const rgb = load();
+  await rgb.start();
+  assert.equal(rgb.snapshot().ready, false);
+  assert.match(rgb.snapshot().error, /Wallet setting mismatch: the saved wallet has reuseAddresses = false, but it was opened with true/);
+  // The demo passes no address reuse setting: the engine adopts the stored one.
+  assert.ok(native.nodes.length > 0);
+  for (const params of native.nodes) {
+    assert.equal('reuseAddresses' in params, false);
+    assert.equal('reuseColoredAddresses' in params, false);
+  }
+  mismatch = false;
+  await rgb.start();
+  assert.equal(rgb.snapshot().ready, true, rgb.snapshot().error);
+});
 
 test('RGB Lib requires explicit per-network endpoints and chain IDs', () => {
   // Names without RGB_LIB must not be read.
@@ -1542,7 +1648,7 @@ test('a password backup gets its name only when complete, and the newest one is 
   assert.ok(rgb.snapshot().backupSavedAt > 1700000000000);
   assert.equal(native.exports.at(-1).filePath, '/mock-wallet/wallet-connect-v1/RGB_L1/utexo/default/backups/partial');
   assert.deepEqual([...files], [rgbBackup, `${rgbDirectory}/backups/${rgb.snapshot().backupSavedAt}.rgb-backup`]);
-  assert.equal(JSON.stringify(rgb.snapshot()).includes('secret'), false);
+  assert.equal(JSON.stringify(rgb.snapshot(), (_key, value) => typeof value === 'bigint' ? value.toString() : value).includes('secret'), false);
 });
 
 test('a password restore switches to a new directory only after the wallet opened there', async () => {

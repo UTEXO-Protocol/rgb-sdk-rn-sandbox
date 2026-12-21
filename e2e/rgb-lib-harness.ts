@@ -13,6 +13,7 @@ import { UTEXOWallet } from '@utexo/rgb-sdk';
 import * as FileSystem from 'expo-file-system/legacy';
 import { documentDirectory } from 'expo-file-system/legacy';
 
+import { hasRgbLibVariant } from '../utils/wallet/errors';
 import { assert, assertEq, hostUrl, waitFor, type E2EFixtures } from './harness';
 
 export type RgbLibRn = UTEXOWallet<RgbLibEngine>;
@@ -192,13 +193,13 @@ export async function settle(
   );
 }
 
-/** Settled balance; 0 while the wallet has not seen the asset yet (rgb-lib: AssetNotFound). */
-export async function settledBalance(wallet: RgbLibRn, assetId: string): Promise<number> {
+/** Settled balance; 0n while the wallet has not seen the asset yet (rgb-lib: AssetNotFound). */
+export async function settledBalance(wallet: RgbLibRn, assetId: string): Promise<bigint> {
   try {
     const balance = await wallet.getAssetBalance(assetId);
-    return balance.settled ?? 0;
+    return balance.settled ?? 0n;
   } catch (error) {
-    if (error instanceof Error && error.message.includes('AssetNotFound')) return 0;
+    if (hasRgbLibVariant(error, 'AssetNotFound')) return 0n;
     throw error;
   }
 }
@@ -213,7 +214,7 @@ export async function expectTransfer(
   assetId: string,
   by: { txid: string } | { recipientId: string },
   kind: string,
-  amount: number
+  amount: bigint
 ) {
   const found = (await wallet.listTransfers(assetId)).filter((t) =>
     'txid' in by ? t.txid === by.txid : t.recipientId === by.recipientId);
@@ -222,25 +223,25 @@ export async function expectTransfer(
   assertEq(transfer.kind, kind, 'transfer kind');
   assertEq(transfer.status, 'Settled', `${kind} status`);
   assertEq(transfer.amount, amount, `${kind} amount`);
-  assertEq(transfer.amountBaseUnits, String(amount), `${kind} amountBaseUnits`);
   return { kind, status: transfer.status, amount: transfer.amount };
 }
 
 /** An inflation has one transfer per amount, each with its own amount. */
-export async function expectInflation(wallet: RgbLibRn, assetId: string, txid: string, amounts: number[]) {
+export async function expectInflation(wallet: RgbLibRn, assetId: string, txid: string, amounts: bigint[]) {
   const rows = (await wallet.listTransfers(assetId)).filter((t) => t.txid === txid);
   for (const row of rows) {
     assertEq(row.kind, 'Inflation', 'inflation transfer kind');
-    assertEq(row.amountBaseUnits, String(row.amount), 'inflation amountBaseUnits');
+    assertEq(typeof row.amount, 'bigint', 'inflation amount type');
   }
-  const sorted = (values: unknown[]) => JSON.stringify(values.map(Number).sort((a, b) => a - b));
+  const sorted = (values: (bigint | undefined)[]) =>
+    values.map((v) => String(v)).sort((a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0)).join(',');
   assertEq(sorted(rows.map((t) => t.amount)), sorted(amounts), 'inflation amounts');
 }
 
 /** Every asset with its settled balance, and the settled BTC. */
 export async function walletSnapshot(wallet: RgbLibRn) {
   const ids = await assetIds(wallet);
-  const balances: Record<string, number> = {};
+  const balances: Record<string, bigint> = {};
   for (const id of ids) balances[id] = await settledBalance(wallet, id);
   const btc = await wallet.getBtcBalance();
   return { ids, balances, btc: btc.vanilla.settled + btc.colored.settled };

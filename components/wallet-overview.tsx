@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { AppColors as C } from '@/constants/theme';
 import { type DemoWalletService, type DemoWalletState } from '@/utils/wallet';
-import type { InvoiceKind } from '@/utils/wallet/types';
+import type { InvoiceKind, WalletAsset } from '@/utils/wallet/types';
 import { WalletBackup } from './wallet-backup';
 import { WalletBurn } from './wallet-burn';
 import { WalletButton } from './wallet-button';
@@ -13,15 +13,22 @@ const TABS = ['Assets', 'Receive', 'Burn', 'Activity', 'Backup', 'Tools'] as con
 type Tab = (typeof TABS)[number];
 
 function BalanceRows({ balance, unit }: {
-  balance: { spendable: number; settled: number; future: number }; unit: string;
+  balance: { spendable: number | bigint; settled: number | bigint; future: number | bigint }; unit: string;
 }) {
   return <View style={styles.group}>
     {([['Available', balance.spendable], ['Confirmed', balance.settled], ['After pending transfers', balance.future]] as const).map(([label, value]) =>
       <View key={label} style={styles.row}>
         <Text style={styles.text}>{label}</Text>
-        <Text selectable style={styles.value}>{value} {unit}</Text>
+        <Text selectable style={styles.value}>{value.toString()} {unit}</Text>
       </View>)}
   </View>;
+}
+
+
+/** The ticker, else the name (an IFA or BFA may have no ticker), else the id of the transfer's asset. */
+function transferAssetLabel(assets: WalletAsset[], assetId: string): string {
+  const asset = assets.find((item) => item.assetId === assetId);
+  return asset?.ticker || asset?.name || assetId || 'Any / new asset';
 }
 
 export function WalletOverview({ state, wallet }: { state: DemoWalletState; wallet: DemoWalletService }) {
@@ -170,10 +177,10 @@ export function WalletOverview({ state, wallet }: { state: DemoWalletState; wall
           <Text style={styles.assetName}>{transfer.kind}</Text>
           <Text style={[styles.badge, transfer.status === 'Settled' && styles.success, transfer.status === 'Failed' && styles.error]}>{transfer.status}</Text>
         </View>
-        <Text style={styles.text}>{state.assets.find((asset) => asset.assetId === transfer.assetId)?.ticker || transfer.assetId || 'Any / new asset'}</Text>
-        {transfer.amountBaseUnits !== undefined &&
-          <Text style={styles.text}>{transfer.amountBaseUnits} base units</Text>}
-        {transfer.kind === 'Burn' && transfer.amountBaseUnits === undefined &&
+        <Text style={styles.text}>{transferAssetLabel(state.assets, transfer.assetId)}</Text>
+        {transfer.amount !== undefined &&
+          <Text style={styles.text}>{transfer.amount.toString()} base units</Text>}
+        {transfer.kind === 'Burn' && transfer.amount === undefined &&
           <Text style={styles.hint}>Burn amount unavailable</Text>}
         {(transfer.kind === 'ReceiveBlind' || transfer.kind === 'ReceiveWitness') && <>
           <Text style={styles.hint}>Invoice #{transfer.idx}</Text>

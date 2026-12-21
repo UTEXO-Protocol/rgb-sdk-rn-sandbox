@@ -15,7 +15,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { restoreBackupFromFile } from '@utexo/rgb-sdk-rn';
 
 import { checkWalletAfterRestore, prepareRestoreCheck } from '../after-restore';
-import { assert, assertEq, hostUrl } from '../harness';
+import { assert, assertEq, hostUrl, jsonText } from '../harness';
 import {
   assetIds,
   bootRgbLibWallet,
@@ -30,7 +30,7 @@ import {
 } from '../rgb-lib-harness';
 
 const PASSWORD = 'l9-backup-password';
-const ISSUED = 500;
+const ISSUED = 500n;
 
 export async function scenarioL9(ctx: RgbLibScenarioContext): Promise<void> {
   const { step } = ctx;
@@ -141,7 +141,7 @@ export async function scenarioL9(ctx: RgbLibScenarioContext): Promise<void> {
       await restored.wallet.unlock(ctx.unlockParams);
       await restored.wallet.refreshWallet();
       const after = await walletSnapshot(restored.wallet);
-      assertEq(JSON.stringify(after), JSON.stringify(before), 'assets and balances');
+      assertEq(jsonText(after), jsonText(before), 'assets and balances');
       return restored;
     }, (r) => ({ storageDirPath: r.storageDirPath }));
 

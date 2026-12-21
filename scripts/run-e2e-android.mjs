@@ -17,6 +17,7 @@
  * Usage:
  *   node scripts/run-e2e-android.mjs                # all scenarios
  *   node scripts/run-e2e-android.mjs --only L1,L7   # subset
+ *   node scripts/run-e2e-android.mjs --only M1      # mainnet init (internet; no regtest stack needed)
  *   node scripts/run-e2e-android.mjs --port 8099    # marker sink port
  *
  * Prerequisites: `./scripts/start-regtest.sh` (writes the fixtures), an
@@ -105,7 +106,11 @@ function requireDevice() {
 
 // ── fixtures + app identity ──────────────────────────────────────────────────
 
+/** Standalone scenarios (M1) use no regtest stack, so no fixtures either. */
+const standaloneOnly = () => options.only !== '' && options.only.split(',').every((id) => /^M\d+$/i.test(id.trim()));
+
 function loadFixtures() {
+  if (!existsSync(options.fixtures) && standaloneOnly()) return { platform: 'rn' };
   if (!existsSync(options.fixtures)) {
     die(
       `fixtures not found at ${options.fixtures}\n` +

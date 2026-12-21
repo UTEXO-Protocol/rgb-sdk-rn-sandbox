@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Expo + Expo Router demo of an on-chain RGB wallet (RGB_L1). It uses the `@utexo/rgb-sdk` facade over the `@utexo/rgb-sdk-rn` engine. There is no Lightning (RLN) code. Do not add `@utexo/rgb-sdk-rn@1.0.0-beta.40` back for it: it registers the same `RgbLib` TurboModule and ships `RGBLib`, so it clashes with the engine.
 
-`package.json` pins the published `@utexo/rgb-sdk@1.0.0-beta.14`, `@utexo/rgb-sdk-core@1.0.0-beta.12` and `@utexo/rgb-sdk-rn@1.0.0-beta.45` (native bridge version 10). VSS cloud backup and the right amounts of outgoing transfers need this engine release; the tests check both.
+`package.json` pins `@utexo/rgb-sdk@1.0.0-beta.16`, `@utexo/rgb-sdk-core@1.0.0-beta.14` and `@utexo/rgb-sdk-rn@1.0.0-beta.47` (engine contract 2, rgb-lib 0.3.0-beta.9, native bridge version 14). IFA and BFA tickers can be `null`. IFA and BFA from rgb-lib 0.3.0-beta.8 have other schema ids and no migration: their invoices and incoming transfers fail with `UnknownRgbSchema` (decode throws, refresh reports a failed batch; `utils/wallet/errors.ts` explains both), see `docs/wallet-integration.md`. VSS cloud backup needs `@utexo/rgb-sdk-rn` 1.0.0-beta.44 or newer; the tests check it.
 
 Docs: `README.md`, `docs/wallet-integration.md` (the wallet, backups, burns, WebRGB) and `e2e/README.md`.
 
@@ -30,6 +30,7 @@ npm run lint
 # Regtest stack and e2e
 VSS=1 RGBLN_REPO=/path/to/rgb-lightning-node ./scripts/start-regtest.sh
 npm run test:e2e -- --platform ios
+npm run test:e2e -- --platform ios --only M1   # mainnet wallet init (internet, opt-in)
 ```
 
 `start-regtest.sh` keeps running containers and deletes no data. Never run `./regtest.sh start` of rgb-lightning-node on a stack to keep: it deletes the chain and its data.
@@ -49,7 +50,7 @@ npm run test:e2e -- --platform ios
 | Path | Role |
 | --- | --- |
 | `app/(tabs)/` | `index.tsx` (Docs) and `rgb-lib.tsx` (the wallet) |
-| `app/e2e.tsx`, `e2e/` | e2e suite (L1–L9), opened by deep link |
+| `app/e2e.tsx`, `e2e/` | e2e suite (L1–L9, opt-in M1 on mainnet), opened by deep link |
 | `components/wallet-*.tsx` | wallet UI |
 | `utils/wallet/service.ts` | wallet actions, approvals and screen state; operations run one at a time |
 | `utils/wallet/rgb-lib-node.ts` | settings; opens, backs up, restores and deletes the wallet |

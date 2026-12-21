@@ -6,6 +6,7 @@ import { isDemoWalletNetwork, type DemoWalletNetwork } from '../env';
 import { createDemoRgbProvider } from './provider';
 import { approvalText } from './approval';
 import { backupErrorMessage } from './backup';
+import { hasRgbLibVariant, refreshFailureMessage, walletErrorMessage } from './errors';
 import { canCancelInvoice, MIN_INVOICE_DURATION_MINUTES } from './invoice';
 import { WalletConnection } from './connection';
 import { rgbLibProfile, type WalletProfile } from './profiles';
@@ -13,8 +14,7 @@ import { createBurnStore } from './storage';
 import { assertBurnBalance, formatBurnAmount, payoutChainLabel, prepareLocalBurn, type LocalBurnInput } from './burn';
 import type { DemoWalletState, InvoiceKind, WalletAsset } from './types';
 
-const messageOf = (error: unknown) =>
-  error instanceof Error ? error.message : 'Wallet operation failed';
+const messageOf = (error: unknown) => walletErrorMessage(error);
 
 export class DemoWalletService {
   constructor(readonly profile: WalletProfile) {}
@@ -385,12 +385,13 @@ export class DemoWalletService {
     const btcBalance = await wallet.getBtcBalance();
     const groups = await wallet.listAssets();
     // Each schema has its own list type; read only the fields they share.
-    type ListedAsset = Pick<WalletAsset, 'assetId' | 'name' | 'precision' | 'balance'> & { ticker?: string };
+    // IFA and BFA may have no ticker (null since rgb-lib 0.3.0-beta.9); CFA has none.
+    type ListedAsset = Pick<WalletAsset, 'assetId' | 'name' | 'precision' | 'balance'> & { ticker?: string | null };
     const assets: WalletAsset[] = Object.entries(groups).flatMap(([schema, group]) =>
       ((group ?? []) as ListedAsset[]).map((asset) => ({
         assetId: asset.assetId,
         name: asset.name,
-        ticker: 'ticker' in asset ? asset.ticker : undefined,
+        ticker: asset.ticker ?? undefined,
         schema: schema.toUpperCase(),
         precision: asset.precision,
         balance: asset.balance,
@@ -456,7 +457,7 @@ export class DemoWalletService {
       const result = await wallet.refresh();
       await this.readWalletData();
       const failures = Object.entries(result.transfers).flatMap(([batchId, transfer]) =>
-        transfer.failure ? [`Batch ${batchId}: ${transfer.failure.name}: ${transfer.failure.message}`] : [],
+        transfer.failure ? [refreshFailureMessage(batchId, transfer.failure)] : [],
       );
       if (failures.length) {
         console.warn(`[Wallet] Refresh incomplete: ${failures.length} transfer batch(es) failed.`);
@@ -479,9 +480,9 @@ export class DemoWalletService {
       // A witness invoice receives on a new output of the sender's transaction
       // instead of a blinded UTXO of this wallet.
       const amountText = input.amount.trim();
-      const amount = amountText ? Number(amountText) : undefined;
-      if (amountText && (!/^[1-9][0-9]*$/.test(amountText) || !Number.isSafeInteger(amount)))
+      if (amountText && (!/^[1-9][0-9]*$/.test(amountText) || amountText.length > 20 || BigInt(amountText) > 18446744073709551615n))
         throw new Error('Enter a positive whole amount in base units, or leave it empty.');
+      const amount = amountText ? BigInt(amountText) : undefined;
       const minutes = Number(input.durationMinutes);
       if (
         !/^[1-9][0-9]*$/.test(input.durationMinutes) ||
@@ -610,7 +611,9 @@ export class DemoWalletService {
       try {
         created = await wallet.createUtxos({ upTo: mode === 'ensure', num: 4, size: 1000, feeRate: 2 });
       } catch (error) {
-        if (mode !== 'ensure' || messageOf(error) !== 'AllocationsAlreadyAvailable') throw error;
+        // The code is on the cause (both bridges); only the iOS message names it.
+        const allocated = hasRgbLibVariant(error, 'AllocationsAlreadyAvailable') || messageOf(error) === 'AllocationsAlreadyAvailable';
+        if (mode !== 'ensure' || !allocated) throw error;
         // A count of outputs with allocation slots does not ensure enough empty
         // outputs or BTC for a burn. Never silently retry with an extra transaction.
         this.set({ message: 'At least 4 UTXOs already have allocation slots. A burn may still need additional empty outputs or BTC for fees. Use Create 4 additional UTXOs in Tools.' });

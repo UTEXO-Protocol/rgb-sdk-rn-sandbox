@@ -83,7 +83,7 @@ export function WalletBurn({ state, wallet, initialAssetId = '' }: { state: Demo
     {latest?.result && <View style={styles.result}>
       <Text style={styles.heading}>Latest burn on this device</Text>
       <Text style={styles.text}>{latestAsset
-        ? `${formatBurnAmount(latest.params.amount, latestAsset.precision)} ${latestAsset.ticker || latestAsset.name}`
+        ? `${formatBurnAmount(String(latest.params.amount), latestAsset.precision)} ${latestAsset.ticker || latestAsset.name}`
         : `${latest.params.amount} base units`}</Text>
       <Text style={styles.text}>Bitcoin: {state.transfers.find((transfer) => transfer.txid === latest.result!.txid && transfer.assetId === latest.params.assetId && transfer.kind === 'Burn')?.status || 'Broadcast'}</Text>
       <Text selectable style={styles.mono}>{latest.result.txid}</Text>

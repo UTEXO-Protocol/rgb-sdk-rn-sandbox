@@ -43,8 +43,8 @@ export const rgbLibProfile: WalletProfile = {
     restoreFromCloud: restoreRgbLibFromCloud,
     restoreFromFile: restoreRgbLibFromFile,
   },
-  // The demo bridge routes cover utexo and regtest only.
-  burnEnabled: (network) => network === 'utexo' || network === 'regtest',
+  // Every network: the engine's burn and consignment capabilities and the routes below decide.
+  burnEnabled: () => true,
   // Deployment routes shared with utexo-bridge-fe; never supplied by the dApp.
   burnDestinationRoutes: (network) => network === 'regtest'
     ? [{ chainId: 'eip155:31337', dstEid: 0 }]

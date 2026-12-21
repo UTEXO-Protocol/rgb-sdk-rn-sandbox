@@ -5,6 +5,7 @@
 #
 #   RGBLN_REPO=/path/to/rgb-lightning-node ./scripts/start-regtest.sh
 #   VSS=1 RGBLN_REPO=... ./scripts/start-regtest.sh   # L7–L9 need VSS
+#   INDEXER_PORT=50011 ...                             # electrs is published elsewhere
 #
 # RGBLN_REPO is used only for its docker compose files. Containers that already
 # run are kept, and nothing here deletes data: `./regtest.sh start` in that
@@ -19,6 +20,8 @@ PROXY_NAME="rn-demo-rgb-proxy"
 BRIDGE_PORT="${BRIDGE_PORT:-5050}"
 # Not 8081: Metro uses it.
 VSS_PORT="${VSS_PORT:-8181}"
+# The host port of electrs in the compose file of RGBLN_REPO.
+INDEXER_PORT="${INDEXER_PORT:-50001}"
 FIXTURES="${RGB_E2E_FIXTURES:-$DEMO_DIR/e2e-fixtures.json}"
 
 log() { echo "[regtest] $*"; }
@@ -63,7 +66,7 @@ fi
 
 log "electrs"
 compose up -d --no-recreate electrs
-wait_for 100 "electrs (:50001)" port_open 50001
+wait_for 100 "electrs (:$INDEXER_PORT)" port_open "$INDEXER_PORT"
 
 # The compose file still has proxy 0.3.0, which rgb-lib cannot use.
 if port_open "$PROXY_PORT"; then
@@ -114,11 +117,12 @@ fi
 
 BRIDGE_URL="http://127.0.0.1:$BRIDGE_PORT" \
 PROXY_ENDPOINT="rpc://127.0.0.1:$PROXY_PORT/json-rpc" \
+INDEXER_URL="127.0.0.1:$INDEXER_PORT" \
 VSS_URL="$VSS_URL" node -e '
-  const { BRIDGE_URL, PROXY_ENDPOINT, VSS_URL } = process.env;
+  const { BRIDGE_URL, INDEXER_URL, PROXY_ENDPOINT, VSS_URL } = process.env;
   const fixtures = {
     generatedAt: new Date().toISOString(), platform: "rn",
-    BRIDGE_URL, INDEXER_URL: "127.0.0.1:50001", PROXY_ENDPOINT,
+    BRIDGE_URL, INDEXER_URL, PROXY_ENDPOINT,
     ...(VSS_URL ? { VSS_URL } : {}),
   };
   require("fs").writeFileSync(process.argv[1], JSON.stringify(fixtures, null, 2) + "\n");

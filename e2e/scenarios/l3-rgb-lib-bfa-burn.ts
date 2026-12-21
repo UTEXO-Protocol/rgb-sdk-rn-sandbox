@@ -28,8 +28,8 @@ import {
   type RgbLibScenarioContext,
 } from '../rgb-lib-harness';
 
-const ISSUED = 5_000;
-const BURN_AMOUNT = 1_200;
+const ISSUED = 5_000n;
+const BURN_AMOUNT = 1_200n;
 /** The demo's regtest bridge route (utils/wallet/profiles.ts), with a payout address. */
 const DESTINATION = { version: 1 as const, chainId: 'eip155:31337', address: '0x00000000000000000000000000000000000e2e01', dstEid: 0 };
 
@@ -123,10 +123,10 @@ export async function scenarioL3(ctx: RgbLibScenarioContext): Promise<void> {
     );
     assertEq(next.state, 'complete', 'second journal state');
     await settle('second burn to settle', [sender], async () =>
-      (await settledBalance(sender, ifa.assetId)) === ISSUED - BURN_AMOUNT - 1
+      (await settledBalance(sender, ifa.assetId)) === ISSUED - BURN_AMOUNT - 1n
     );
     const nextTxid = next.result?.txid ?? '';
-    await expectTransfer(sender, ifa.assetId, { txid: nextTxid }, 'Burn', 1);
+    await expectTransfer(sender, ifa.assetId, { txid: nextTxid }, 'Burn', 1n);
     return { txid: nextTxid };
   }, (r) => r);
 }

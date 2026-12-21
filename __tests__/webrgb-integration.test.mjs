@@ -42,7 +42,10 @@ async function engineTransfers(records, assetId) {
     }),
     openWallet: async () => 'handle',
     closeWallet: async () => {},
-    getWalletIdentity: async () => ({ id: 'identity', network: 'regtest', masterFingerprint: 'abc12345' }),
+    getWalletIdentity: async () => ({
+      id: 'identity', network: 'regtest', masterFingerprint: 'abc12345',
+      reuseAddresses: false, reuseColoredAddresses: false,
+    }),
     listTransfers: async (_handle, id) => { assert.equal(id, assetId); return records; },
   };
   const keys = new CallbackRgbLibRnKeyProvider(async () => `${'abandon '.repeat(11)}about`);

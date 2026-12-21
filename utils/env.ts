@@ -9,9 +9,9 @@ export const isDemoWalletNetwork = (value: unknown): value is DemoWalletNetwork 
   value === 'utexo' || value === 'signet' || value === 'regtest' || value === 'mainnet';
 
 /** Public signet endpoints, the same as the SDK defaults; the proxy implements protocol 1.0. */
-export const PUBLIC_SIGNET_INDEXER_URL = 'ssl://stage.electrs-signet.mint.utexo.com:60602';
+export const PUBLIC_SIGNET_INDEXER_URL = 'https://sandbox.esplora-01.mint.utexo.com';
 export const PUBLIC_SIGNET_PROXY_ENDPOINT = 'rpcs://sandbox.rgb-proxy.utexo.com/json-rpc';
 
 /** Mainnet endpoints, the same as the SDK defaults. */
-export const MAINNET_INDEXER_URL = 'ssl://electrs-01.utexo.com:50002';
+export const MAINNET_INDEXER_URL = 'ssl://electrum.iriswallet.com:50003';
 export const MAINNET_PROXY_ENDPOINT = 'rpcs://rgb-proxy.utexo.com/json-rpc';

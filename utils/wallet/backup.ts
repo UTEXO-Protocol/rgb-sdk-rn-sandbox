@@ -1,5 +1,9 @@
+import { walletSettingMismatchMessage } from './errors';
+
 /** What to show for a failed backup or restore. Only the code decides; nothing is retried. */
 export function backupErrorMessage(error: unknown): string {
+  const mismatch = walletSettingMismatchMessage(error);
+  if (mismatch) return mismatch;
   const { code, cause } = (error ?? {}) as { code?: unknown; cause?: { code?: unknown } };
   // rgb-lib's own error name is only on the cause; the SDK code is NATIVE_ERROR.
   if (cause?.code === 'RGB_LIB_WrongPassword') return 'Wrong backup password.';

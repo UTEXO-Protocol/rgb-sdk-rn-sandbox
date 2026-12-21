@@ -27,6 +27,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppColors } from '@/constants/theme';
+import { jsonText } from '@/e2e/harness';
 import type { Marker } from '@/e2e/marker';
 import { runE2E, SCENARIO_IDS, type RunSummary } from '@/e2e/run';
 
@@ -183,7 +184,7 @@ function MarkerRow({ marker }: { marker: Marker }) {
         ) : null}
         {ok && marker.t === 'step' && marker.value !== undefined ? (
           <Text style={styles.rowValue} numberOfLines={6}>
-            {JSON.stringify(marker.value)}
+            {jsonText(marker.value)}
           </Text>
         ) : null}
       </View>

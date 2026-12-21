@@ -33,8 +33,8 @@ import {
   type RgbLibScenarioContext,
 } from '../rgb-lib-harness';
 
-const ISSUED = 2_000;
-const SENT = 250;
+const ISSUED = 2_000n;
+const SENT = 250n;
 const SENT_SATS = 15_000;
 
 /** A session that records every prompt and answers with `answer()`. */
@@ -164,8 +164,7 @@ export async function scenarioL6(ctx: RgbLibScenarioContext): Promise<void> {
 
     await step('signPsbt refuses a PSBT that spends an RGB allocation, before any prompt', async () => {
       const invoice = await receiver.blindReceive({ amount: SENT, minConfirmations: 1 });
-      const known = new Set((await wallet.listTransfers(assetId)).map((t) => t.batchTransferIdx));
-      const unsigned = await engine.beginEnd.onchainSendBegin({ invoice: invoice.invoice, assetId, feeRate: FEE_RATE });
+      const { psbt: unsigned, batchTransferIdx } = await engine.beginEnd.onchainSendBegin({ invoice: invoice.invoice, assetId, feeRate: FEE_RATE });
       const before = prompts.length;
       try {
         assertEq(await rejectCode('a colored PSBT', () => provider.signPsbt(unsigned)), 'UNSAFE_PSBT', 'code');
@@ -173,10 +172,9 @@ export async function scenarioL6(ctx: RgbLibScenarioContext): Promise<void> {
         assertEq(await rejectCode('a malformed PSBT', () => provider.signPsbt('not a psbt')), 'INVALID_PARAMS', 'malformed');
       } finally {
         // Give the begun send's allocation back: the events step spends it.
-        const begun = (await wallet.listTransfers(assetId)).filter((t) => !known.has(t.batchTransferIdx));
-        assert(begun.length > 0, 'onchainSendBegin must record its send');
-        for (const batchTransferIdx of new Set(begun.map((t) => t.batchTransferIdx)))
-          assertEq(await wallet.failTransfers({ batchTransferIdx: batchTransferIdx! }), true, 'failTransfers of the begun send');
+        const begun = (await wallet.listTransfers(assetId)).filter((t) => t.batchTransferIdx === batchTransferIdx);
+        assert(begun.length > 0, 'onchainSendBegin must record its send under the returned batchTransferIdx');
+        assertEq(await wallet.failTransfers({ batchTransferIdx }), true, 'failTransfers of the begun send');
       }
       return { invoice: invoice.recipientId };
     }, (r) => r);
@@ -189,7 +187,7 @@ export async function scenarioL6(ctx: RgbLibScenarioContext): Promise<void> {
       watcher.provider.on('transferReceived', onReceived);
       watcher.provider.on('transferSettled', onSettled);
       try {
-        const invoice = await watcher.provider.blindReceive({ assetId: undefined, amount: SENT });
+        const invoice = await watcher.provider.blindReceive({ assetId: undefined, amount: Number(SENT) });
         const recipientId = invoice.recipientId!;
         // The watcher's first poll records the waiting receive before the send.
         await new Promise((resolve) => setTimeout(resolve, 1_500));
