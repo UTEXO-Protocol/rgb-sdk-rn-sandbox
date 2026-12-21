@@ -52,6 +52,25 @@ const SENT_SATS = 20_000;
 const assertSame = (actual: unknown, expected: unknown, label: string) =>
   assertEq(jsonText(actual), jsonText(expected), label);
 
+type EndResult = { txid: string; batchTransferIdx: number; entropy?: bigint };
+
+/** A first end step: the begin's transfer, with rgb-lib's entropy (u64). */
+function assertFirstEnd(actual: EndResult, expected: { txid: string; batchTransferIdx: number }, label: string) {
+  assertSame({ txid: actual.txid, batchTransferIdx: actual.batchTransferIdx }, expected, label);
+  assert(typeof actual.entropy === 'bigint' && actual.entropy >= 0n, `${label}: entropy must be a u64 bigint`);
+}
+
+/**
+ * A repeated end step: the same transfer. `entropy` may be absent (the SDK
+ * rebuilds the result from the wallet's transfers, which do not keep it);
+ * when present it must be the first one.
+ */
+function assertSameEnd(actual: EndResult, first: EndResult, label: string) {
+  assertSame({ txid: actual.txid, batchTransferIdx: actual.batchTransferIdx },
+    { txid: first.txid, batchTransferIdx: first.batchTransferIdx }, label);
+  if (actual.entropy !== undefined) assertEq(actual.entropy, first.entropy, `${label}: entropy`);
+}
+
 export async function scenarioL5(ctx: RgbLibScenarioContext): Promise<void> {
   const { step } = ctx;
   const receiver = ctx.receiver.wallet;
@@ -138,11 +157,11 @@ export async function scenarioL5(ctx: RgbLibScenarioContext): Promise<void> {
     }, (s) => ({ bytes: s.length }));
 
     const ended = await step('burnEnd submits', () => flows.burnEnd({ signedPsbt }), (r) => r);
-    assertSame(ended, { txid: begun.txid, batchTransferIdx: begun.batchTransferIdx }, 'burnEnd result');
+    assertFirstEnd(ended, { txid: begun.txid, batchTransferIdx: begun.batchTransferIdx }, 'burnEnd result');
 
     await step('a repeated burnEnd returns the same result', async () => {
       const again = await flows.burnEnd({ signedPsbt });
-      assertSame(again, ended, 'repeated burnEnd');
+      assertSameEnd(again, ended, 'repeated burnEnd');
       const listed = (await wallet.listTransfers(assetId)).filter((t) => t.txid === begun.txid);
       assertEq(listed.length, 1, 'transfers with this txid');
       return { status: listed[0]?.status };
@@ -166,7 +185,7 @@ export async function scenarioL5(ctx: RgbLibScenarioContext): Promise<void> {
     );
 
     await step('burnEnd after settlement returns the same result', async () => {
-      assertSame(await flows.burnEnd({ signedPsbt }), ended, 'burnEnd after settlement');
+      assertSameEnd(await flows.burnEnd({ signedPsbt }), ended, 'burnEnd after settlement');
       return expectTransfer(wallet, assetId, { txid: begun.txid }, 'Burn', BURNED);
     }, (r) => r);
 
@@ -181,7 +200,8 @@ export async function scenarioL5(ctx: RgbLibScenarioContext): Promise<void> {
       const unsigned = await flows.inflateBegin({ assetId, inflationAmounts: INFLATIONS, feeRate: FEE_RATE });
       const signed = await psbt.signPsbt(unsigned);
       const first = await flows.inflateEnd({ signedPsbt: signed });
-      assertSame(await flows.inflateEnd({ signedPsbt: signed }), first, 'repeated inflateEnd');
+      assert(typeof first.entropy === 'bigint', 'inflateEnd: entropy must be a bigint');
+      assertSameEnd(await flows.inflateEnd({ signedPsbt: signed }), first, 'repeated inflateEnd');
       await settle('inflation to settle', [wallet], async () =>
         (await settledBalance(wallet, assetId)) === ISSUED - BURNED + INFLATED
       );
@@ -207,11 +227,12 @@ export async function scenarioL5(ctx: RgbLibScenarioContext): Promise<void> {
       const signed = await psbt.signPsbt(begun.psbt);
       const first = await flows.onchainSendEnd({ signedPsbt: signed });
       const status = (await wallet.listTransfers(assetId)).find((t) => t.txid === first.txid)?.status;
-      assertSame(await flows.onchainSendEnd({ signedPsbt: signed }), first, `repeated onchainSendEnd (status ${status})`);
+      assert(typeof first.entropy === 'bigint', 'onchainSendEnd: entropy must be a bigint');
+      assertSameEnd(await flows.onchainSendEnd({ signedPsbt: signed }), first, `repeated onchainSendEnd (status ${status})`);
       await settle('send to settle', [receiver, wallet], async () =>
         (await settledBalance(receiver, assetId)) === SENT
       );
-      assertSame(await flows.onchainSendEnd({ signedPsbt: signed }), first, 'onchainSendEnd after settlement');
+      assertSameEnd(await flows.onchainSendEnd({ signedPsbt: signed }), first, 'onchainSendEnd after settlement');
       await expectTransfer(receiver, assetId, { recipientId: receive.recipientId }, 'ReceiveBlind', SENT);
       await settle('send to settle at the sender', [wallet], async () =>
         (await wallet.listTransfers(assetId)).some((t) => t.txid === first.txid && t.status === 'Settled')
