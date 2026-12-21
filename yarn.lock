@@ -2441,30 +2441,30 @@
     "@urql/core" "^5.1.2"
     wonka "^6.3.2"
 
-"@utexo/rgb-sdk-core@^1.0.0-beta.13", "@utexo/rgb-sdk-core@1.0.0-beta.13":
-  version "1.0.0-beta.13"
-  resolved "https://registry.npmjs.org/@utexo/rgb-sdk-core/-/rgb-sdk-core-1.0.0-beta.13.tgz"
-  integrity sha512-G7XezF4N76+dQyAs1NlXAxfiXMFiCpKsW3CjtOkkMM/BblqHLJ+xIMT2/Tp6lZY0byvFMAgHeoCDnmi0TCwgGQ==
+"@utexo/rgb-sdk-core@^1.0.0-beta.14", "@utexo/rgb-sdk-core@1.0.0-beta.14":
+  version "1.0.0-beta.14"
+  resolved "https://registry.npmjs.org/@utexo/rgb-sdk-core/-/rgb-sdk-core-1.0.0-beta.14.tgz"
+  integrity sha512-1tPbeIJElwkB/thSfqA50V+pQPmS61HjWd/yr5R7OX72v77i82sJMZYYbpsZOhSig6d8oXKecTToNFva4mqHSQ==
   dependencies:
     "@noble/hashes" "^2.0.1"
     "@noble/secp256k1" "3.0.0"
     "@scure/bip32" "^2.0.1"
     "@scure/bip39" "^2.0.1"
 
-"@utexo/rgb-sdk-rn@1.0.0-beta.46":
-  version "1.0.0-beta.46"
-  resolved "https://registry.npmjs.org/@utexo/rgb-sdk-rn/-/rgb-sdk-rn-1.0.0-beta.46.tgz"
-  integrity sha512-Frs8kaWgDiUHuyMOfhuEb3QvWwDQif/BkgkrHUH7xfZzJRkKWfPANskGgrSAMDU3xcGMYeiIMLvftOsGRiswbA==
+"@utexo/rgb-sdk-rn@1.0.0-beta.47":
+  version "1.0.0-beta.47"
+  resolved "https://registry.npmjs.org/@utexo/rgb-sdk-rn/-/rgb-sdk-rn-1.0.0-beta.47.tgz"
+  integrity sha512-Gtn+Zsa8lh9bEvu1TzLANNMG7cWcth0QGQ6RamUCFvsU6/mEq1upZ4w/kMGM0q7yhbSPZNdHvSz14rWdjRn3qw==
   dependencies:
     "@noble/ciphers" "2.0.1"
     "@noble/hashes" "2.0.1"
     "@noble/secp256k1" "3.0.0"
     "@scure/bip32" "^2.0.1"
 
-"@utexo/rgb-sdk@1.0.0-beta.15":
-  version "1.0.0-beta.15"
-  resolved "https://registry.npmjs.org/@utexo/rgb-sdk/-/rgb-sdk-1.0.0-beta.15.tgz"
-  integrity sha512-kBFbe1ShTxFdMZw39s0Tx8aor/8r1OGncZmEIxBXabtw2aNR4bsArasUj3ew/Otj1LOgxvNbDl0MYHQkxl3rSQ==
+"@utexo/rgb-sdk@1.0.0-beta.16":
+  version "1.0.0-beta.16"
+  resolved "https://registry.npmjs.org/@utexo/rgb-sdk/-/rgb-sdk-1.0.0-beta.16.tgz"
+  integrity sha512-Y55U8svQJlES8WCub3+BEc4ggNQM3nVtx7/3+9fL2rmCZBlvalG1LHp96WVvg3OMbRbbDbQeTXLQPhTLq8STUQ==
   dependencies:
     "@noble/hashes" "^2.0.1"
     "@scure/base" "^2.0.0"
