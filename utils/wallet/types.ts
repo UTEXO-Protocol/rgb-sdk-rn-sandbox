@@ -54,6 +54,7 @@ export type DemoWalletState = {
 export type WalletAsset = {
   assetId: string;
   name: string;
+  /** Absent when the asset has none: CFA, and IFA or BFA issued without one. */
   ticker?: string;
   schema: string;
   precision: number;
